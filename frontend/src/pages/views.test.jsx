@@ -5,6 +5,7 @@ import { parseHash } from "../lib/router.js";
 import { ErrorState, EmptyState, Loading, Async } from "../components/StateViews.jsx";
 import { ApiError } from "../api/client.js";
 import BarChart from "../components/charts/BarChart.jsx";
+import SeriesLineChart from "../components/charts/SeriesLineChart.jsx";
 import LineChart from "../components/charts/LineChart.jsx";
 import TimelineChart from "../components/charts/TimelineChart.jsx";
 import { TopologyView } from "./TopologyPage.jsx";
@@ -12,7 +13,7 @@ import { ConfigureView } from "./ConfigurePage.jsx";
 import { ProgressView, ResultsView, LiveHeader } from "./LivePage.jsx";
 import { ComparisonView } from "./ComparePage.jsx";
 import { HistoryTable, ExperimentDetailView } from "./HistoryPage.jsx";
-import { comparisonRows, COMPARISON_CHARTS, chartSpec } from "../lib/metrics.js";
+import { comparisonRows, COMPARISON_CHARTS, chartSpec, HANDOFF_TIMING_CHARTS, handoffTimingSpec } from "../lib/metrics.js";
 import { initialForm } from "../lib/validation.js";
 import topology from "../test/fixtures/api/topology.json";
 import approaches from "../test/fixtures/api/approaches.json";
@@ -76,6 +77,15 @@ describe("charts", () => {
   it("bar chart has an accessible description and a data table with the exact values", () => {
     const h = html(<BarChart id="t" title="Loss" unit="%" categories={["a"]} series={[{ key: "s", name: "S", values: [1.894737] }]} digits={2} />);
     expect(h).toContain('role="img"'); expect(h).toContain("<table>"); expect(h).toContain("1.89");
+  });
+  it("series line chart breaks the line at null values instead of drawing zero", () => {
+    const h = html(<SeriesLineChart id="t" title="T" unit="ms" categories={["a", "b", "c"]} series={[{ key: "s", name: "S", values: [5, null, 7] }]} />);
+    expect((h.match(/class="point s0"/g) || []).length).toBe(2); expect(h).toContain(">n/a<"); expect((h.match(/ M/g) || []).length).toBe(1);
+  });
+  it("series line chart with only nulls says so, and has an accessible description and data table", () => {
+    expect(html(<SeriesLineChart id="t" title="T" categories={["a"]} series={[{ key: "s", name: "S", values: [null] }]} />)).toContain("No measured values");
+    const h = html(<SeriesLineChart id="t" title="Lost" unit="packets" categories={["H1", "H2"]} series={[{ key: "s", name: "S", values: [3, 4] }]} digits={0} />);
+    expect(h).toContain('role="img"'); expect(h).toContain("<table>");
   });
   it("line chart marks alarms and the threshold", () => {
     const h = html(<LineChart id="l" title="S" xLabel="t" yLabel="s" points={[{ x: 1, y: 0.2, flag: false }, { x: 2, y: 0.9, flag: true }]} threshold={0.5} markers={[{ x: 2.5, label: "H1" }]} />);
@@ -167,6 +177,15 @@ describe("approach comparison page", () => {
   it("chart bars carry the table's numbers", () => {
     const h = html(<ComparisonView rows={rows} />); const spec = chartSpec(COMPARISON_CHARTS.find((c) => c.id === "loss"), rows);
     spec.series[0].values.forEach((v) => { if (v !== null) expect(h).toContain(String(+v.toFixed(2))); });
+  });
+  it("draws one line per experiment for the per-handoff timing charts", () => {
+    const withH = comparisonRows([{ experiment: expBasic, metrics: mBasic.metrics, handoffs: hMbb.handoffs }, { experiment: expMbb, metrics: mMbb.metrics, handoffs: hMbb.handoffs }, { experiment: expTcp, metrics: mTcp.metrics, handoffs: null }]);
+    const h = html(<ComparisonView rows={withH} />);
+    for (const d of HANDOFF_TIMING_CHARTS) expect(h).toContain(`data-chart="${d.id}"`);
+    const spec = handoffTimingSpec(HANDOFF_TIMING_CHARTS[0], withH);
+    expect(spec.series).toHaveLength(2); expect(spec.categories).toEqual(["Handoff 1", "Handoff 2"]); expect(spec.series[0].values).toEqual(hMbb.handoffs.map((x) => x.handoff_latency_ms));
+    expect(h).toContain("could not be loaded");
+    expect(handoffTimingSpec(HANDOFF_TIMING_CHARTS[2], withH).series[0].values).toEqual(hMbb.handoffs.map((x) => x.interruption_ms)); // null stays null
   });
   it("identical conditions are reported as such", () => {
     expect(html(<ComparisonView rows={comparisonRows([{ experiment: expBasic, metrics: mBasic.metrics }, { experiment: expBasic, metrics: mBasic.metrics }])} />)).toContain("identical across the selected runs");

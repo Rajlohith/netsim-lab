@@ -5,7 +5,7 @@ import { usePolledExperiment } from "../hooks/usePolledExperiment.js";
 import { Async, EmptyState, ErrorState, Loading } from "../components/StateViews.jsx";
 import { ConfirmButton, ExportButtons, Kpi, KeyValueTable, PageHeader } from "../components/Common.jsx";
 import { DataNotice, NO_LIVE_STREAM, OriginBadge, StatusBadge } from "../components/Badges.jsx";
-import BarChart from "../components/charts/BarChart.jsx";
+import SeriesLineChart from "../components/charts/SeriesLineChart.jsx";
 import TimelineChart from "../components/charts/TimelineChart.jsx";
 import { ACTIVE, stopExperiment } from "../lib/experimentActions.js";
 import { approachName, fmtBytes, fmtCount, fmtDuration, fmtKbps, fmtMs, fmtPercent, fmtRunClock, fmtTimestamp, shortId, NA } from "../lib/format.js";
@@ -51,7 +51,7 @@ export function ResultsView({ experiment, metrics, handoffs, events, api }) {
       </section>
       <section aria-labelledby="ho-h"><h2 id="ho-h">Handoffs</h2>
         {hs.length === 0 ? <EmptyState title="No handoff was measured for this run.">{handoffs.unavailable_reason || "The run recorded no handoff."}</EmptyState> : (
-          <div className="charts"><BarChart id="handoff-times" title="Handoff timing per handoff" unit="ms" {...hSeries} categoryHeader="Handoff" /><BarChart id="handoff-loss" title="Packets lost per handoff" unit="packets" {...lSeries} digits={0} categoryHeader="Handoff" /></div>)}
+          <div className="charts"><SeriesLineChart id="handoff-times" title="Handoff timing per handoff" unit="ms" {...hSeries} categoryHeader="Handoff" /><SeriesLineChart id="handoff-loss" title="Packets lost per handoff" unit="packets" {...lSeries} digits={0} categoryHeader="Handoff" /></div>)}
       </section>
       <details className="advanced"><summary>Additional metrics</summary>
         <div className="kpis">

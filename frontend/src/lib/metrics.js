@@ -68,7 +68,7 @@ export const COMPARISON_CHARTS = [
 
 // entries: [{ experiment (GET /experiments/{id} view), metrics (GET .../metrics `metrics` member) }]
 export function comparisonRows(entries) {
-  return entries.map(({ experiment, metrics }) => {
+  return entries.map(({ experiment, metrics, handoffs }) => {
     const x = extractRunMetrics(metrics);
     const c = experiment.configuration || {};
     const values = {};
@@ -77,7 +77,7 @@ export function comparisonRows(entries) {
       id: experiment.id, label: `${approachName(experiment.approach)} · ${shortId(experiment.id)}`,
       approach: experiment.approach, scenario: experiment.scenario, environment: experiment.environment, origin: x.origin,
       handoff_mode: c.handoff_mode ?? null, duration_s: c.duration_s ?? null, rate_pps: c.rate_pps ?? null, payload: c.payload ?? null, seed: c.seed ?? null,
-      conditions: c.conditions || {}, run_status: x.run_status, interruption_unmeasured: x.interruption_unmeasured, values,
+      conditions: c.conditions || {}, handoffs: Array.isArray(handoffs) ? handoffs : null, run_status: x.run_status, interruption_unmeasured: x.interruption_unmeasured, values,
     };
   });
 }
@@ -105,6 +105,24 @@ export function chartSpec(def, rows) {
   return {
     id: def.id, title: def.title, unit: def.unit, categories: rows.map((r) => r.label),
     series: def.metrics.map((k) => ({ key: k, name: METRICS[k].label, values: rows.map((r) => r.values[k]) })),
+  };
+}
+
+// Per-handoff timing, one LINE per experiment: x = handoff number within the run, y = that handoff's measured value.
+// Runs with fewer handoffs simply end earlier; a value the approach could not measure stays null (never 0).
+export const HANDOFF_TIMING_CHARTS = [
+  { id: "cmp-handoff-latency", title: "Handoff latency per handoff", unit: "ms", field: "handoff_latency_ms", digits: 1 },
+  { id: "cmp-service-gap", title: "Service gap per handoff", unit: "ms", field: "service_gap_ms", digits: 1 },
+  { id: "cmp-interruption", title: "Interruption time per handoff", unit: "ms", field: "interruption_ms", digits: 1 },
+  { id: "cmp-handoff-loss", title: "Packets lost per handoff", unit: "packets", field: "loss_packets", digits: 0 },
+];
+export function handoffTimingSpec(def, rows) {
+  const withData = rows.filter((r) => Array.isArray(r.handoffs));
+  const n = Math.max(0, ...withData.map((r) => r.handoffs.length));
+  return {
+    id: def.id, title: def.title, unit: def.unit, digits: def.digits,
+    categories: Array.from({ length: n }, (_, i) => `Handoff ${i + 1}`),
+    series: withData.map((r) => ({ key: r.id, name: r.label, values: Array.from({ length: n }, (_, i) => (r.handoffs[i] ? num(r.handoffs[i][def.field]) : null)) })),
   };
 }
 
