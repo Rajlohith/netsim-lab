@@ -1,22 +1,92 @@
 {
   "approach": {
-    "mechanism": "The address change kills the TCP connection. The app detects it (OS notification, or a stall timeout), opens a new connection from the new address and resumes the session with its own sequence numbers (HELLO carries the next needed seq).",
+    "mechanism": "The address change kills the TCP connection. The app detects it (OS notification, or TCP's R1 notice after 3 retransmissions, RFC 1122), opens a new connection from the new address and resumes the session with its own sequence numbers (HELLO carries the next needed seq).",
     "name": "TCP reconnection baseline",
     "recovery_point": "first new (non-duplicate) data frame delivered to the mobile node on the NEW connection",
     "scope_limits": "Needs an application that implements resume; an unmodified TCP application simply loses its connection.",
     "status": "No mobility protocol. Application-level behaviour over TCP (RFC 9293). In the emulator TCP is the simplified TcpLite model; the same application logic is validated over real kernel TCP on loopback."
   },
+  "condition_applicability": {},
   "effective_handoff_mode": "bbm",
-  "generated_wall_iso": "2026-10-26T11:17:35.170023Z",
+  "effective_links": [
+    {
+      "delay_ms": 5.0,
+      "link": "cn-ha",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    },
+    {
+      "delay_ms": 10.0,
+      "link": "ha-ana",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    },
+    {
+      "delay_ms": 20.0,
+      "link": "ha-anb",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    },
+    {
+      "delay_ms": 5.0,
+      "link": "ana-mn",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    },
+    {
+      "delay_ms": 15.0,
+      "link": "anb-mn",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    },
+    {
+      "delay_ms": 8.0,
+      "link": "cn-ana",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    },
+    {
+      "delay_ms": 12.0,
+      "link": "cn-anb",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    }
+  ],
+  "generated_wall_iso": "2026-12-21T00:58:54.470362Z",
   "reason": "",
   "schema_version": 1,
   "software": {
-    "aioquic_available": false,
+    "aioquic_available": true,
+    "framework": "netsim-experiments",
+    "matplotlib": "3.11.2",
+    "netsim_lab": "0.1.0",
+    "numpy": "2.5.4",
+    "os": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+    "pandas": "3.0.6",
     "platform": "linux",
-    "python": "3.12.3"
+    "python": "3.12.3",
+    "scipy": "1.18.1",
+    "yaml": "6.0.3"
   },
   "spec": {
     "approach": "tcp-reconnect",
+    "conditions": {
+      "ge_mean_bad_ms": 129.046,
+      "ha_distance_ms": 0.0,
+      "ha_processing_ms": 1.0,
+      "l2_handoff": "none",
+      "l2_handoff_mean_ms": 0.0,
+      "latency_scale": 1.0,
+      "link_delay_ms": {},
+      "loss_links": [
+        "ana-mn",
+        "anb-mn"
+      ],
+      "loss_model": "bernoulli",
+      "loss_percent": 0.0,
+      "registration_loss_percent": 0.0,
+      "seed": 0
+    },
     "detect_delay_ms": 20.0,
     "duration_s": 10.0,
     "environment": "emulated",
@@ -38,11 +108,10 @@
     "payload": 64,
     "probe_start_s": 0.5,
     "rate_pps": 100.0,
-    "ro_lifetime_s": 40,
     "run_id": "run-1",
     "scenario_id": "tcp-reconnect-emulated-notify",
+    "seed": 0,
     "tcp_detect": "event",
-    "tcp_detect_timeout_s": 0.5,
     "topology": "config/topology_ro.yaml",
     "variant": "notify"
   },

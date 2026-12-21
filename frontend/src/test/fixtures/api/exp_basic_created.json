@@ -107,7 +107,6 @@
     "scenario_id": "api-mip-basic-emulated-baseline",
     "seed": 1,
     "tcp_detect": "event",
-    "tcp_detect_timeout_s": 0.5,
     "topology": "config/topology_ro.yaml",
     "variant": ""
   },

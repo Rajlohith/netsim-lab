@@ -4,19 +4,89 @@
     "name": "Basic Mobile IP",
     "recovery_point": "first accepted registration reply (the Home Agent now tunnels to the new care-of address)",
     "scope_limits": "Break-before-make: the old link disappears with the movement.",
-    "status": "Educational Mobile IPv4-style demonstration (Stage 4). NOT RFC 5944 compliant: HMAC-SHA256 instead of keyed-MD5, no Foreign Agent, no ARP, no reverse tunnelling (see docs/MOBILE_IP.md)."
+    "status": "PARTIAL implementation of Mobile IPv4 (RFC 5944), co-located care-of address: registration with HMAC-MD5, port 434, retransmission and replay protection. Not implemented: Foreign Agent, agent advertisements, proxy ARP, reverse tunnelling (see docs/RFC_5944_CONFORMANCE.md)."
   },
+  "condition_applicability": {},
   "effective_handoff_mode": "bbm",
-  "generated_wall_iso": "2026-10-26T11:17:35.972107Z",
+  "effective_links": [
+    {
+      "delay_ms": 5.0,
+      "link": "cn-ha",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    },
+    {
+      "delay_ms": 10.0,
+      "link": "ha-ana",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    },
+    {
+      "delay_ms": 20.0,
+      "link": "ha-anb",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    },
+    {
+      "delay_ms": 5.0,
+      "link": "ana-mn",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    },
+    {
+      "delay_ms": 15.0,
+      "link": "anb-mn",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    },
+    {
+      "delay_ms": 8.0,
+      "link": "cn-ana",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    },
+    {
+      "delay_ms": 12.0,
+      "link": "cn-anb",
+      "loss_percent_a_to_b": 0.0,
+      "loss_percent_b_to_a": 0.0
+    }
+  ],
+  "generated_wall_iso": "2026-12-21T00:58:53.916518Z",
   "reason": "",
   "schema_version": 1,
   "software": {
-    "aioquic_available": false,
+    "aioquic_available": true,
+    "framework": "netsim-experiments",
+    "matplotlib": "3.11.2",
+    "netsim_lab": "0.1.0",
+    "numpy": "2.5.4",
+    "os": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+    "pandas": "3.0.6",
     "platform": "linux",
-    "python": "3.12.3"
+    "python": "3.12.3",
+    "scipy": "1.18.1",
+    "yaml": "6.0.3"
   },
   "spec": {
     "approach": "mip-basic",
+    "conditions": {
+      "ge_mean_bad_ms": 129.046,
+      "ha_distance_ms": 0.0,
+      "ha_processing_ms": 1.0,
+      "l2_handoff": "none",
+      "l2_handoff_mean_ms": 0.0,
+      "latency_scale": 1.0,
+      "link_delay_ms": {},
+      "loss_links": [
+        "ana-mn",
+        "anb-mn"
+      ],
+      "loss_model": "bernoulli",
+      "loss_percent": 0.0,
+      "registration_loss_percent": 0.0,
+      "seed": 0
+    },
     "detect_delay_ms": 20.0,
     "duration_s": 10.0,
     "environment": "emulated",
@@ -38,11 +108,10 @@
     "payload": 64,
     "probe_start_s": 0.5,
     "rate_pps": 100.0,
-    "ro_lifetime_s": 40,
     "run_id": "run-1",
     "scenario_id": "mip-basic-emulated",
+    "seed": 0,
     "tcp_detect": "event",
-    "tcp_detect_timeout_s": 0.5,
     "topology": "config/topology_ro.yaml",
     "variant": ""
   },

@@ -83,7 +83,7 @@ Unknown fields are **rejected** (`unknown_field`), never ignored. Not accepted a
 
 | Field | Type | Default | Limits / meaning |
 |---|---|---|---|
-| `approach` | string | **required** | one of `GET /api/approaches` (`tcp-reconnect`, `mip-basic`, `mip-mbb`, `ro-model`, `quic-migration`) |
+| `approach` | string | **required** | one of `GET /api/approaches` (`tcp-reconnect`, `mip-basic`, `mip-mbb`, `quic-migration`) |
 | `scenario` | string | `baseline` | one of `GET /api/scenarios` |
 | `environment` | string | `emulated` | `emulated` or `loopback` (loopback only for `tcp-reconnect`, `quic-migration` where the registry says so); `live` → `environment_not_exposed` |
 | `handoff_mode` | string | `bbm` | `bbm` or `mbb` (`mbb` only for approaches that support it) |
@@ -93,7 +93,7 @@ Unknown fields are **rejected** (`unknown_field`), never ignored. Not accepted a
 | `seed` | integer | 0 | 0–2³¹−1 |
 | `initial_iface` | string | `eth-a` | interface name, validated against the topology |
 | `moves` | `[{at_s, interface}]` | scenario / `[{4.0,eth-b},{7.0,eth-a}]` | 1–20 entries, times inside the run, interfaces from the topology |
-| `tcp_detect` | string | `event` | `event` or `timeout` (tcp-reconnect) |
+| `tcp_detect` | string | `event` | `event` or `r1` (tcp-reconnect) |
 | `old_link_hold_ms`, `detect_delay_ms` | number | 100, 20 / scenario | 0–10 000 |
 | `conditions` | object | scenario | `latency_scale`, `loss_percent`, `ha_distance_ms`, `registration_loss_percent`, `ha_processing_ms` (ranges as in `app.netem.conditions`) |
 | `label` | string | – | ≤ 80 printable characters |

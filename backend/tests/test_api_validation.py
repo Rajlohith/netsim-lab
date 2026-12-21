@@ -21,7 +21,7 @@ def codes(raw, s=S):
 class Catalogue(unittest.TestCase):
     def test_approaches_come_from_registry_and_report_availability(self):
         a = {x["id"]: x for x in C.approaches()}
-        self.assertEqual(set(a), {"tcp-reconnect", "mip-basic", "mip-mbb", "ro-model", "quic-migration"})
+        self.assertEqual(set(a), {"tcp-reconnect", "mip-basic", "mip-mbb", "quic-migration"})
         self.assertEqual(a["mip-basic"]["environments"]["live"]["check"], "not_exposed")
         self.assertFalse(a["mip-basic"]["environments"]["live"]["exposed_via_api"])
         self.assertTrue(a["mip-basic"]["environments"]["emulated"]["runnable_here"])

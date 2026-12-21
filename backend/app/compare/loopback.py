@@ -126,8 +126,7 @@ async def _run(spec, run_dir: Path) -> Path:
         loop.create_task(go())
         return conn
 
-    client = StreamProbeClient(sched, connect_fn, hooks, reconnect=True, detect=spec.tcp_detect,
-                               detect_timeout_s=spec.tcp_detect_timeout_s, session=session)
+    client = StreamProbeClient(sched, connect_fn, hooks, reconnect=True, detect=spec.tcp_detect, session=session)
     t0 = time.monotonic_ns()
     files.event("scenario", "scenario_start", spec.scenario_id)
     client.start(LOCAL_IPS[spec.initial_iface])

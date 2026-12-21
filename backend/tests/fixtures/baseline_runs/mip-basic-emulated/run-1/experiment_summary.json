@@ -10,7 +10,7 @@
   "model": {
     "handoff_mode": "bbm",
     "old_link_hold_ms": null,
-    "protocol": "educational Mobile IPv4-style protocol (app.mobileip), NOT RFC 5944 compliant"
+    "protocol": "Mobile IPv4 home agent / mobile node subset of RFC 5944 (app.mobileip); see docs/RFC_5944_CONFORMANCE.md"
   },
   "overhead": {
     "basis": "counted from byte-accurate encapsulated packets (ipip.encapsulate)",

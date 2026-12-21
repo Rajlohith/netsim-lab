@@ -1,5 +1,7 @@
-# Standard campaign: 20 replicates, wider sweeps. ~1,700 runs, ~25-30 minutes and ~330 MB of raw data on one core.
-# Run it with:  make exp-standard   (results are written to data/experiments/standard)
+# Standard campaign: 2^4 FULL FACTORIAL, 20 replicates. 16 conditions x 5 approach configurations x 20 replicates = 1,600 runs,
+# ~30 minutes on one core. Run it with:  make exp-standard   (results are written to data/experiments/standard)
+# Design: Czitrom, The American Statistician 53(2), 1999 (designed experiments instead of one-factor-at-a-time).
+# Replicates: pilot size; verify the precision with `python -m app.compare.trial_study` (Law, Operations Research 31(6), 1983).
 name: standard
 base_seed: 20261028
 replicates: 20
@@ -8,16 +10,14 @@ rate_pps: 100.0
 payload: 64
 environment: emulated
 approaches: auto
-schedule:
-  first_move_s: [3.5, 4.5]
+schedule:                    # time between handoffs = 1 s + Exp(mean - 1 s) (RFC 5944 s.1.3 floor); dwell_s is the MEAN
+  dwell_model: exponential
   dwell_s: 3.0
-  dwell_jitter_s: 0.25
-sweeps:
-  latency_scale: [0.5, 2.0, 4.0]
-  loss_percent: [1, 2, 5]
-  ha_distance_ms: [25, 50, 100, 200]
-  detect_delay_ms: [100, 250]
-  dwell_s: [1.0, 2.0]
-  registration_loss_percent: [10, 30, 50]
-  ha_processing_ms: [50, 200]
-  old_link_hold_ms: [0, 300]
+  warmup_s: 2.0              # measurement warm-up before the first handoff (first move = warmup + Exp(mean))
+  margin_s: 2.0              # draws leaving < 2 s after the 2nd handoff are redrawn (truncation)
+design: factorial
+factorial:
+  latency_scale: 2.0
+  loss_percent: 5.0
+  ha_distance_ms: 100        # +100 ms one-way on every link touching the Home Agent (no effect on approaches without a Home Agent)
+  dwell_s: 2.0

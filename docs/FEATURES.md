@@ -105,7 +105,7 @@ Baseline results: handoff latency 128 ms / 72 ms with notification, 608 ms / 552
 
 Baseline: handoff latency 91 ms / 51 ms, service gap 110 ms / 70 ms, 8 probes lost per handoff (16 of 950 in total, 1.68 %).
 
-**Limits.** An educational Mobile IPv4-style model. It is not RFC 5944 compliant: it uses HMAC-SHA256 instead of keyed MD5, and has no foreign agent, no ARP handling and no reverse tunnelling. See `docs/MOBILE_IP.md`.
+**Limits.** A partial Mobile IPv4 (RFC 5944) implementation: no foreign agent, no agent advertisements, no ARP handling and no reverse tunnelling. See `docs/RFC_5944_CONFORMANCE.md`.
 
 ### 4.3 Mobile IP with make-before-break
 
@@ -115,15 +115,7 @@ Baseline: handoff latency identical to basic Mobile IP (91 / 51 ms) because the 
 
 **Limits.** It needs two usable links at once, and the benefit depends on the hold time. It is a testbed extension, not a separate protocol. It is kept distinct from basic Mobile IP because the handoff behaviour differs.
 
-### 4.4 Route optimisation (simplified model)
-
-**Idea.** Basic Mobile IP registration plus a return-routability exchange (home and care-of tokens) and an authenticated binding update to the correspondent. The correspondent then sends directly to the care-of address, avoiding the detour through the home agent.
-
-Baseline: handoff latency 199 ms / 103 ms, service gap 214 ms / 116 ms, 31 of 950 probes lost (3.26 %). It is slower at the handoff because of the extra exchange, and pays off for later packets.
-
-**Limits.** A simplified model inspired by Mobile IPv6 route optimisation (RFC 6275). It is not Mobile IPv6 and not a standards implementation.
-
-### 4.5 QUIC connection migration
+### 4.4 QUIC connection migration
 
 **Idea.** The application keeps one QUIC connection. When its local address changes it sends from the new address with a fresh connection ID. The server validates the new path (PATH_CHALLENGE and PATH_RESPONSE) and carries on with the same streams, with no new handshake.
 
@@ -140,7 +132,6 @@ Baseline: handoff latency 129 ms / 73 ms, service gap 136 ms / 76 ms, 0 probes l
 | TCP reconnection | The application | None (retransmitted), delay instead | Needs resume logic in the app |
 | Basic Mobile IP | The network (home agent) | Yes (break-before-make) | Triangle routing, tunnel overhead |
 | Mobile IP make-before-break | The network (home agent) | Reduced or none | Needs two simultaneous links |
-| Route optimisation model | The network, direct to the correspondent | Yes | Extra signalling, better path later |
 | QUIC migration | The transport (QUIC) | None (retransmitted) | QUIC applications only |
 
 ## 5. Scenarios
@@ -210,7 +201,7 @@ The result page always names the origin ("Simulated · historical · not live").
 - **Handoff mode.** Make-before-break only applies to Mobile IP make-before-break. The form hides the control for other approaches, and the server rejects the combination.
 - **TCP loss detection.** Only for TCP reconnection.
 - **Scenario conditions that do not apply.** Some conditions affect only some approaches. Home agent distance, home agent processing and registration loss concern Mobile IP signalling, so choosing them with TCP reconnection or QUIC produces a warning ("condition has no effect") instead of silently pretending otherwise.
-- **Loss versus delay.** TCP and QUIC retransmit, so their cost appears as delay. Mobile IP and route optimisation lose probes. Compare loss only within one transport type, and compare service gap across all of them.
+- **Loss versus delay.** TCP and QUIC retransmit, so their cost appears as delay. Mobile IP loses probes. Compare loss only within one transport type, and compare service gap across all of them.
 - **Comparing runs.** Runs should share duration, scenario, rate, payload, seed and conditions. If they differ, the compare page lists exactly which settings differ.
 
 Examples of informative pairings (all verified results, seed 7):
@@ -365,7 +356,7 @@ PYTHONPATH=backend .venv/bin/python -m app.compare run \
 ## 17. Honest limitations
 
 - Simulator results describe the simulator's model, not a real network. Loopback runs use real sockets but no real radio or routers.
-- Mobile IP is an educational model, not a standards-compliant implementation. Route optimisation is a simplified model.
+- Mobile IP is a partial RFC 5944 implementation (docs/RFC_5944_CONFORMANCE.md).
 - One run per configuration is one sample. For defensible differences use a campaign with replicates.
 - Handoff latency is not comparable as a ranking across approaches.
 - The dashboard does not show campaign results.

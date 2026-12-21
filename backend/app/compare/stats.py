@@ -18,6 +18,8 @@ METHODS (chosen for small samples of skewed, bounded, partly discrete simulator 
   holm()                Holm-Bonferroni step-down adjustment (controls family-wise error; no independence assumption).
   required_n()          sample size so that the t-interval half-width for a mean is <= h, given a pilot standard deviation.
 A difference is called "distinguishable" only when the Holm-adjusted p < alpha AND the bootstrap CI of the median difference excludes 0.
+
+References: Holm, Scand. J. Statistics 6(2), 1979 (step-down correction); Efron, Annals of Statistics 7(1), 1979 (bootstrap); Wilcoxon, Biometrics Bulletin 1(6), 1945 (signed-rank). See docs/TRACEABILITY.md.
 """
 from __future__ import annotations
 

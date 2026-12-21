@@ -1,7 +1,6 @@
 # Basic Mobile IP — an educational Mobile IPv4-style demonstration
 
-Code: `backend/app/mobileip/`. **This is not an RFC 5944 (Mobile IPv4) compliant implementation and makes no
-such claim.** It reproduces the core ideas — home address, care-of address, registration with a lifetime, a Home
+Code: `backend/app/mobileip/`. **This is a partial RFC 5944 implementation; see `docs/RFC_5944_CONFORMANCE.md` for the clause-by-clause status. It does not claim full compliance.** It reproduces the core ideas — home address, care-of address, registration with a lifetime, a Home
 Agent binding table, IP-in-IP tunnelling — so they can be observed and measured. Read the status table first.
 
 ## 1. What is implemented, simplified, or absent
@@ -9,7 +8,7 @@ Agent binding table, IP-in-IP tunnelling — so they can be observed and measure
 | Area | Status | Notes |
 |---|---|---|
 | Mobile Node, Home Agent, home address, care-of address | **Implemented** (protocol logic, `home_agent.py`, `mobile_node.py`) | co-located care-of address mode only (the MN decapsulates itself) |
-| Registration Request / Reply wire format | **Implemented, with deviations** (`messages.py`) | RFC 5944 fixed-part layout, flags, codes 0/1/128-136 subset, Mobile-Home Authentication extension layout. **Deviations:** HMAC-SHA256 instead of the mandatory keyed-MD5; UDP port 4340 instead of 434 (unprivileged tools); no other extensions |
+| Registration Request / Reply wire format | **Implemented, with deviations** (`messages.py`) | RFC 5944 fixed-part layout, flags, codes 0/1/128-136 subset, Mobile-Home Authentication extension layout. Default HMAC-MD5 as the RFC requires (HMAC-SHA256 optional per SPI); UDP port 434 in the emulator (4340 for real-socket tools); no other extensions |
 | Binding lifetime, HA lifetime shortening, renewal | **Implemented** | HA caps the lifetime (default 300 s); MN renews at 50 % of the granted lifetime; expiry runs on a monotonic clock |
 | Deregistration | **Implemented** | lifetime 0 with care-of address = home address |
 | Retransmission | **Implemented, own timers** | 1 s, 2 s, 4 s, 8 s cap, 3 retransmissions, new identification each time; late replies to earlier attempts are still accepted |
@@ -17,7 +16,7 @@ Agent binding table, IP-in-IP tunnelling — so they can be observed and measure
 | Binding management | **Implemented** | one binding per home address (S bit is answered with code 1) |
 | IP-in-IP (RFC 2003 style) encapsulation | **Implemented in Python** (`ipip.py`), **kernel `ipip` devices on Linux** | outer header protocol 4, +20 bytes, inner TTL decremented, DF/TOS copied, checksum/fragment validation. No ICMP errors, no PMTU handling, no tunnel-loop detection |
 | Delivery to the MN through its Home Agent | **Demonstrated in the emulator; implemented with kernel tunnels in the live demo** | CN → HA → tunnel → MN, replies direct to the CN (triangle routing) |
-| Movement between two foreign networks | **Emulated** | an interface of the MN is brought up/down; the MN is told the new care-of address after a modelled detection delay (20 ms by default) |
+| Movement between two foreign networks | **Emulated** | an interface of the MN is brought up/down; the new link comes up after a link-layer handoff delay drawn from the Mishra et al. model (docs/RESEARCH_BASIS.md); `detect_delay_ms` (default 0) adds care-of-address acquisition time |
 | Foreign Agents, agent advertisement/solicitation, movement detection | **Absent** | |
 | Home network | **Emulated** | `10.10.100.0/24` is virtual: addresses live on `lo`; there is no ARP, proxy/gratuitous ARP, or home link |
 | Reverse tunnelling (RFC 3024), GRE/minimal encapsulation, multicast/broadcast forwarding, simultaneous bindings | **Absent**. Requests setting the T, G or M flags get code 128; the B flag is ignored; the S flag is answered with code 1 ("simultaneous bindings unsupported") | |

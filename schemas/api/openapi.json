@@ -57,6 +57,21 @@
       "ConditionsIn": {
         "additionalProperties": false,
         "properties": {
+          "ge_mean_bad_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "mean loss-burst duration of the Gilbert-Elliott channel, ms",
+            "title": "Ge Mean Bad Ms"
+          },
           "ha_distance_ms": {
             "anyOf": [
               {
@@ -87,6 +102,33 @@
             "description": "Home Agent registration processing time; [0, 5000]",
             "title": "Ha Processing Ms"
           },
+          "l2_handoff": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "link-layer handoff delay model: none | mishra2003-cisco340 | exponential | fixed",
+            "title": "L2 Handoff"
+          },
+          "l2_handoff_mean_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "mean (exponential) or value (fixed) of the link-layer handoff delay, ms",
+            "title": "L2 Handoff Mean Ms"
+          },
           "latency_scale": {
             "anyOf": [
               {
@@ -101,6 +143,18 @@
             ],
             "description": "multiplies every link delay; (0, 100]",
             "title": "Latency Scale"
+          },
+          "loss_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'gilbert-elliott' (bursty, exponential sojourns; default profile) or 'bernoulli'",
+            "title": "Loss Model"
           },
           "loss_percent": {
             "anyOf": [
@@ -657,7 +711,7 @@
                 "type": "null"
               }
             ],
-            "description": "tcp-reconnect only: 'event' or 'timeout'",
+            "description": "tcp-reconnect only: 'event' (network-change notification) or 'r1' (TCP reports 3 retransmissions, RFC 1122)",
             "title": "Tcp Detect"
           }
         },

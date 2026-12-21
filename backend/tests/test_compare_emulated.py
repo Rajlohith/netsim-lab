@@ -43,12 +43,11 @@ class TcpBaselineTests(unittest.TestCase):
         self.assertEqual((h1["rtt_before_ms"], h1["rtt_after_ms"]), (26.0, 54.0))
         self.assertEqual(h1["signalling_messages"], 4)                         # SYN, SYN-ACK, ACK, HELLO
 
-    def test_stall_timeout_adds_the_detection_timeout(self):
-        _, ev, _ = self.run_lab(tcp_detect="event", run_id="e")
-        _, to, _ = self.run_lab(tcp_detect="timeout", tcp_detect_timeout_s=0.5, run_id="t")
-        d = to["handoff_summary"]["handoff_latency_ms_mean"] - ev["handoff_summary"]["handoff_latency_ms_mean"]
-        self.assertTrue(400 <= d <= 560, d)                                    # ~ the 500 ms stall timeout (watchdog granularity)
-        self.assertEqual(to["loss"]["lost"], 0)
+    def test_r1_notice_is_much_slower_than_notification(self):
+        _, ev, _ = self.run_lab(tcp_detect="event", run_id="e", duration_s=30.0, moves=((4.0, "eth-b"),))
+        _, r1, _ = self.run_lab(tcp_detect="r1", run_id="t", duration_s=30.0, moves=((4.0, "eth-b"),))
+        d = r1["handoff_summary"]["handoff_latency_ms_mean"] - ev["handoff_summary"]["handoff_latency_ms_mean"]
+        self.assertTrue(5500 <= d <= 7500, d)        # R1 = 3 retransmissions at RTO 1, 2, 4 s -> ~7 s after the stuck segment
 
     def test_server_that_stops_accepting_means_no_recovery(self):
         """Expected failure: the baseline cannot recover if the peer refuses new connections."""
@@ -63,7 +62,7 @@ class TcpBaselineTests(unittest.TestCase):
         self.assertGreater(m["handoffs"][0]["signalling_messages"], 4)         # it keeps retrying
 
     def test_old_connection_cannot_leak_through_the_new_interface(self):
-        lab, m, _ = self.run_lab(tcp_detect="timeout")
+        lab, m, _ = self.run_lab(tcp_detect="r1")
         self.assertGreater(lab.mn_stack.stats.get("send_failures", 0), 0)      # sends from the vanished address were refused
         self.assertGreater(lab.sim.drop_counts.get(("mn", "src_address_not_local"), 0), 0)
 

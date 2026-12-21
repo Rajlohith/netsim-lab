@@ -1,6 +1,6 @@
 #!/bin/sh
 # Serve the real service layer with the stdlib adapter (scripts/service_http_adapter.py) and run the dashboard's API-layer tests against it.
-# Needs: python3 + the backend's pure-python deps (numpy, pandas, scikit-learn, pyyaml), node 18+, esbuild. NOT FastAPI (that is `make api-test`).
+# Needs: python3 + the backend's pure-python deps (numpy, pandas, scipy, pyyaml), node 18+, esbuild. NOT FastAPI (that is `make api-test`).
 set -eu
 cd "$(dirname "$0")/../.."
 PORT="${PORT:-8765}"; DATA="$(mktemp -d)"

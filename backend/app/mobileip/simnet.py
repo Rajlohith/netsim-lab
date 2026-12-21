@@ -13,6 +13,7 @@ import random
 from dataclasses import dataclass, field
 
 from . import ipip
+from ..netem.research import GilbertElliott
 
 EPOCH_WALL_NS = 1_792_746_000_000_000_000        # fixed wall-clock origin (2026-10-23T09:00:00Z): reproducible output
 MONO_ORIGIN_NS = 10_000_000_000
@@ -50,6 +51,7 @@ class Sim:
         self.drops: list = []                      # (mono_ns, node, reason)
         self.drop_counts: dict = {}
         self.loss_seed: int = 0                    # seed of the per-link loss streams (only used when a link has loss > 0)
+        self.ge_mean_bad_ms: float = 0.0           # > 0: link loss is a Gilbert-Elliott channel with this mean bad burst (netem.research)
 
     def at(self, t_ns: int, fn):
         self._n += 1
@@ -92,15 +94,23 @@ class SimLink:
     loss_a_to_b: float = 0.0
     loss_b_to_a: float = 0.0
     seed: int = 0
+    ge_mean_bad_ms: float = 0.0      # > 0: the loss probability above is the LONG-RUN loss fraction of a two-state channel
+                                     # with exponential good/bad sojourn times (bursty loss); 0: independent per-packet loss
     _rng: dict = field(default_factory=dict, repr=False)
+    _ge: dict = field(default_factory=dict, repr=False)
 
-    def lose(self, from_a: bool) -> bool:
+    def lose(self, from_a: bool, now_ns: int = 0) -> bool:
         """Draw the loss decision for one packet entering the link. One dedicated, seeded stream per (link, direction), so
         the outcome does not depend on what happens on other links or in other processes (random.Random(str) is stable)."""
         p = self.loss_a_to_b if from_a else self.loss_b_to_a
         if p <= 0.0:
             return False
         key = "ab" if from_a else "ba"
+        if self.ge_mean_bad_ms > 0.0:
+            g = self._ge.get(key)
+            if g is None:
+                g = self._ge[key] = GilbertElliott(p, self.ge_mean_bad_ms, random.Random(f"netsim-ge:{self.seed}:{self.name}:{key}"))
+            return g.lose(now_ns)
         r = self._rng.get(key)
         if r is None:
             r = self._rng[key] = random.Random(f"netsim-loss:{self.seed}:{self.name}:{key}")
@@ -202,7 +212,7 @@ class SimNode:
             return self.sim.drop(self.name, "mtu_exceeded")
         from_a = link.a == (self.name, ifname)
         peer_node, peer_if = link.b if from_a else link.a
-        if link.lose(from_a):
+        if link.lose(from_a, self.sim.clock.mono):
             return self.sim.drop(self.name, "link_loss")
 
         def arrive():
@@ -259,7 +269,7 @@ def build_from_topology(sim: Sim, cfg) -> dict:
         link = SimLink(l.name, (l.a.node, l.a.ifname), (l.b.node, l.b.ifname), delay,
                        loss_a_to_b=l.effective_netem(l.a).loss_percent / 100.0,
                        loss_b_to_a=l.effective_netem(l.b).loss_percent / 100.0,
-                       seed=getattr(sim, "loss_seed", 0))
+                       seed=getattr(sim, "loss_seed", 0), ge_mean_bad_ms=getattr(sim, "ge_mean_bad_ms", 0.0))
         sim.links[l.name] = link
         nodes[l.a.node].add_iface(l.a.ifname, l.a.address, link)
         nodes[l.b.node].add_iface(l.b.ifname, l.b.address, link)

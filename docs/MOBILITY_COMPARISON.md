@@ -1,26 +1,16 @@
 # Mobility comparison
 
-Five approaches behind one experiment interface, measured with the same probes, the same movement and the same metrics.
-Code: `backend/app/compare/` (interface, adapters, normaliser, matrix) plus `app/mobileip/ro*.py` (route optimisation model).
+Four approaches behind one experiment interface, measured with the same probes, the same movement and the same metrics.
+Code: `backend/app/compare/` (interface, adapters, normaliser, matrix).
 Generated results: `make compare` writes `comparison.md` / `comparison.json` and one run directory per scenario to `data/results/comparison/`.
 
 ## 1. What each approach is — and is not
 | Approach | What it is | What it is **not** |
 |---|---|---|
 | `tcp-reconnect` TCP reconnection baseline | No mobility protocol. The address change kills the TCP connection; the application detects it, reconnects from the new address and resumes with its own sequence numbers. | Not "TCP that survives mobility". An unmodified TCP application just loses its connection. In the emulator TCP is the **TcpLite model** (`compare/tcplite.py`), not the Linux stack; the same application logic is validated over **real kernel TCP** on loopback. |
-| `mip-basic` Basic Mobile IP | educational Mobile IPv4-style demo (registration, bindings, IP-in-IP via the Home Agent, triangle routing). | **Not RFC 5944 compliant** (see `docs/MOBILE_IP.md`). |
+| `mip-basic` Basic Mobile IP | educational Mobile IPv4-style demo (registration, bindings, IP-in-IP via the Home Agent, triangle routing). | **Partial RFC 5944 implementation** (see `docs/RFC_5944_CONFORMANCE.md`). |
 | `mip-mbb` Mobile IP, make-before-break | Basic Mobile IP where the new link is brought up and registered over **before** the old one is released (`old_link_hold_ms` later, so in-flight packets drain). | Not a different protocol: a testbed/handoff-procedure extension. In the live demo a single tunnel device means packets still in flight for the old care-of address are not decapsulated, so the full benefit is only shown in the emulator. |
-| `ro-model` Simplified route optimisation | A **simplified model** of the Mobile IPv6 route-optimisation idea (Return Routability tokens → authenticated Binding Update → correspondent sends directly to the care-of address). | **Route optimisation belongs to Mobile IPv6 (RFC 6275), not Mobile IPv4.** This is not Mobile IPv6 and not a standards implementation: IPv4 transport, own message layout, IP-in-IP instead of the routing header (20 B vs 24 B), one nonce index, stateless nonces, no IPsec, no fallback to the home path during handoff. Details at the top of `app/mobileip/ro.py`. |
 | `quic-migration` QUIC connection migration | The real **aioquic** engine driven in virtual time: one QUIC connection, client moves to a new source address with a fresh connection ID, server validates the path. | **Applies only to applications that use QUIC.** It does not make arbitrary TCP applications mobile. Requires the `aioquic` package (in `requirements.txt`); the option is disabled with an install hint when it is missing. |
-
-Chosen RO model, in one paragraph: after registering with the Home Agent the mobile node runs *Return Routability* with the
-correspondent (a **home token** that reaches it through the Home Agent proves the home address; a **care-of token** sent to
-the new address proves the care-of address), derives `Kbm = SHA256(home_token | coa_token)` and sends a Binding Update
-authenticated with `Kbm`. The correspondent keeps a binding cache entry with a lifetime and sequence number and sends
-IP-in-IP packets straight to the care-of address; when the entry expires it falls back to the home address (via the Home Agent).
-The home token is reused for 210 s, so a handoff costs one care-of test + one Binding Update (2 direct round trips) after the
-Home Agent registration. Until the new Binding Update is accepted the correspondent still uses the old care-of address
-(loss) — that is the weakness the model deliberately reproduces.
 
 ## 2. The common experiment interface
 ```bash
@@ -31,13 +21,13 @@ PYTHONPATH=backend python -m app.compare matrix --out-dir data/results/compariso
 ```python
 from app.compare.experiment import ExperimentSpec
 from app.compare.runner import run_experiment
-result = run_experiment(ExperimentSpec("ro-model", duration_s=10), "data/results")   # status, reason, metrics, run_dir
+result = run_experiment(ExperimentSpec("mip-basic", duration_s=10), "data/results")   # status, reason, metrics, run_dir
 ```
 `ExperimentSpec` carries approach, environment (`emulated` | `loopback` | `live`), probe workload, the planned movements,
 `handoff_mode` (`bbm` | `mbb`), the movement-detection delay (same for every approach) and approach parameters.
 `run_experiment` always writes `experiment.json` to the run directory with `status` ∈ `ok | unsupported | unavailable | failed`
 and the reason. **Unsupported scenarios are executed as refusals, recorded, and listed in the matrix** (e.g. TCP + make-before-break,
-route optimisation on the live testbed, QUIC without aioquic) instead of being skipped.
+QUIC without aioquic) instead of being skipped.
 
 Every adapter produces the same raw files: the probe files (`sent/received/echoes/events.csv`, metas, `scenario.json`),
 `approach_events.csv` (common event kinds: `link_change, attach, signal_tx, signal_rx, recovered, conn_opened, conn_closed,
@@ -57,54 +47,39 @@ detected 20 ms after the link change for every approach.
 | Packets lost | probes never delivered (sequence numbers); reliable carriers resend, so this is ~0 and the cost shows up as gap/delay |
 | RTT before → after | median echo RTT before/after the handoff (includes path change) |
 | Signalling | mobility/transport messages and bytes the mobile node sent/received between link change and recovery |
-| Mobility overhead | bytes added per packet *because of* the mobility mechanism (20 B IP-in-IP for Mobile IP/RO; none for TCP/QUIC) |
+| Mobility overhead | bytes added per packet *because of* the mobility mechanism (20 B IP-in-IP for Mobile IP; none for TCP/QUIC) |
 | Continuity flags | transport connection preserved (n/a for connectionless UDP), endpoint address preserved, all handoffs recovered, data-loss free |
 
-Recovery points: TCP — first new data on the *new* connection; Mobile IP / MBB — first accepted registration reply; RO — Binding
-Update accepted by the correspondent; QUIC — first new data after the address change (aioquic does not expose path validation).
+Recovery points: TCP — first new data on the *new* connection; Mobile IP / MBB — first accepted registration reply; QUIC — first new data after the address change (aioquic does not expose path validation).
 These are *protocol-defined* points, so latency is not strictly comparable across approaches; the service gap is.
 
-## 4. Results (emulated, deterministic virtual time; `make compare` writes the full generated report to `data/results/comparison/comparison.md`)
-| Approach (variant) | Handoff latency mean/max (ms) | Service gap mean/max (ms) | Lost | RTT before→after (ms) | Signalling /handoff | Overhead B/pkt | Transport conn. preserved |
-|---|---|---|---|---|---|---|---|
-| TCP reconnect (OS notification) | 100 / 128 | 105 / 135 | 0 | 26→54 | 4 msgs / 138 B | 0 | no |
-| TCP reconnect (500 ms stall timeout) | 580 / 608 | 585 / 615 | 0 | 26→54 | 4 / 138 | 0 | no |
-| Basic Mobile IP | 71 / 91 | 90 / 110 | 16 | 33→67 | 2 / 120 | 20 | n/a |
-| Mobile IP make-before-break (100 ms drain) | 71 / 91 | 20 / 30 | 0 | 33→67 | 2 / 120 | 20 | n/a |
-| Route-optimisation model | 151 / 199 | 165 / 214 | 31 | 26→54 | 6 / 202 | 20 | n/a |
-| QUIC migration | **not run: aioquic unavailable here** | | | | | | |
+## 4. Results
+Numbers are not listed here: the default profile is stochastic (see `docs/RESEARCH_BASIS.md`), so a table from one seed would mislead.
+Run `make compare` for one seed or a campaign (`make exp-example`) for medians with confidence intervals and factorial effects.
 
-How to read this honestly:
-* These are **model results** on one topology, not measurements of real networks or kernels. They show *mechanisms*: reconnection costs
-  detection + ≈2 RTT; Mobile IP costs detection + a registration round trip *to the Home Agent* and loses what is in flight; overlap
-  (MBB) removes most of that if the old link is kept long enough; RO shortens the steady-state path (26 vs 33 ms) but is *worse* at the
-  handoff because the correspondent keeps using the stale care-of address until the Binding Update (+2 RTT) completes.
-* The RO advantage in steady state exists only because this comparison topology gives the correspondent direct links to the access
-  networks; with the correspondent behind the Home Agent the paths would be equal.
-* TCP shows zero loss because the application buffers and resumes; its price is the gap and the new connection. Loss is therefore
-  not comparable between reliable and unreliable carriers — use the service gap.
-* Mobile IP/RO keep the home address (peers see no change); TCP/QUIC expose a new address.
-* Overhead: 20 B/packet is 21.7 % of these small 92-byte packets and ~1.3 % of a 1500-byte one.
-* Parameters matter: the TCP stall timeout, MBB hold time, registration lifetime, and movement-detection delay change the numbers.
+How to read results honestly:
+* These are **model results** on one topology, not measurements of real networks. They show mechanisms: reconnection costs detection plus about 2 RTT; Mobile IP costs the link-layer scan plus a registration round trip to the Home Agent and loses what is in flight; overlap (make-before-break) hides the scan if the old link stays usable.
+* TCP shows zero loss because the application buffers and resumes; its price is the stall and the new connection. Loss is therefore not comparable between reliable and unreliable carriers: use the service gap.
+* Mobile IP keeps the home address (peers see no change); TCP and QUIC expose a new address.
+* Overhead: 20 B per packet is 21.7 % of these small 92-byte packets and about 1.3 % of a 1500-byte one.
 
 ## 5. How each approach was validated before being compared
 Exact, generated pass/fail/skip counts per module are in **`data/reports/TEST_REPORT.md`** (written by `scripts/run_all_tests.py` from an actual run;
 nothing below is hand-counted).
 | Approach | Independent validation |
 |---|---|
-| TcpLite model | `test_compare_tcplite`: handshake timing, RFC 6298 RTO estimate and back-off schedule (0.2/0.6/1.4 s), SYN give-up at 31 s, timeout at 20.6 s, RST handling, in-order recovery of a lost segment, checksum rejection, refusal to send from a vanished address |
+| TcpLite model | `test_compare_tcplite`: handshake timing, RFC 6298 RTO estimate (min RTO 1 s) and back-off schedule (1, 3, 7 s), SYN give-up after R2 = 180 s, data give-up after R2 = 100 s, timeout at 20.6 s, RST handling, in-order recovery of a lost segment, checksum rejection, refusal to send from a vanished address |
 | TCP application logic | `test_compare_apps`: framing, resume/replace-stale-connection, failure on unsupported reconnect, duplicates; **over real kernel TCP**: 200 probes, 0 lost, 0 duplicated, 3 connections |
-| TCP baseline in the emulator | `test_compare_emulated`: contiguous in-order delivery, exact latency, stall-timeout policy, **expected failure** (server stops accepting → no recovery), repeatability |
+| TCP baseline in the emulator | `test_compare_emulated`: contiguous in-order delivery, exact latency, R1-notice policy, **expected failure** (server stops accepting → no recovery), repeatability |
 | Basic Mobile IP | Mobile IP suites (`test_mip_*`): protocol, real UDP on loopback, emulator, data plane, demo against a fake host |
 | MBB | `test_compare_mbb`: zero loss with drain, losses without drain, release exactly `hold` after registration, registration from the new interface, refusal by other approaches, **rapid back-and-forth regression** |
-| RO model | `test_compare_ro`: tamper / redirection attack / replay / expired nonce / forged token & ack, token reuse, expiry fallback, graceful failure without RO support |
 | QUIC | `test_compare_quic`: **skipped unless `aioquic` is installed**. `test_compare_quic_glue`: our adapter code against a clearly labelled **stub** (`tests/stubs/`); it says nothing about aioquic itself |
 | Common interface | `test_compare_interface`, `test_compare_validation`, `test_compare_semantics`: same files and metric structure for every approach, explicit reporting of unsupported/unavailable/invalid, workload and movement parity across approaches, provenance |
 | Real Linux kernel | `test_live_kernel_lab`: the project's own namespace command plans executed on the real kernel (veth, routing, forwarding, cleanup, failover, stale-address behaviour); `test_kernel_wire_formats`: our IPv4/UDP/TCP/IP-in-IP bytes accepted by the real stack |
 
 ## 6. Limits
 * The live Mobile IP / make-before-break adapters need iproute2, sudo and kernel `ipip` support, and are validated mainly through command plans and the emulator.
-* **Not implemented (reported as unsupported):** live TCP and QUIC runs, loopback QUIC, route optimisation on the live testbed.
+* **Not implemented (reported as unsupported):** live TCP and QUIC runs, loopback QUIC.
 * Emulated timings depend on the model (no queues, no bandwidth, TcpLite without congestion control). Loopback runs have `timing_comparable: false`.
 
 ## 7. Provenance of the numbers

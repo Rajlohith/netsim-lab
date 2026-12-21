@@ -11,8 +11,18 @@ A `NetworkConditions` object is a small, serialisable description of how a run d
                                   HA->MN replies), on top of any link loss. Only the Mobile IP based approaches have such messages.
   ha_processing_ms                time the Home Agent needs to process a registration request.
   seed                            seeds every random draw above (loss streams are per link and direction).
+  loss_model                      "bernoulli": every packet is lost independently with probability loss_percent.
+                                  "gilbert-elliott": loss_percent is the LONG-RUN loss fraction of a two-state channel whose good
+                                  and bad sojourn times are exponential; losses come in bursts of mean ge_mean_bad_ms
+                                  (netem.research.GilbertElliott; parameters from Nielsen et al. 2019).
+  l2_handoff                      link-layer handoff delay that starts every blackout: "none" (instant), "mishra2003-cisco340"
+                                  (IEEE 802.11 active scan calibrated to Mishra et al. 2003), "exponential" or "fixed" with
+                                  l2_handoff_mean_ms (sensitivity runs).
 
-The default object changes nothing: apply() then returns an equal configuration and no random number is ever drawn.
+`NetworkConditions()` is the IDEAL profile: no impairment, no random draw, byte-repeatable. It is what protocol unit tests and
+regression fixtures use. `NetworkConditions.research(seed)` is the profile every experiment uses by default: baseline Wi-Fi
+burst loss, a measured link-layer handoff delay, and nothing else invented. Every number in it is listed with its source in
+netem/research.py.
 """
 from __future__ import annotations
 
@@ -34,6 +44,24 @@ class NetworkConditions:
     registration_loss_percent: float = 0.0
     ha_processing_ms: float = 1.0
     seed: int = 0
+    loss_model: str = "bernoulli"
+    ge_mean_bad_ms: float = 129.046              # Nielsen et al. 2019, Table II (Wi-Fi, 0.995): 100 ms / r
+    l2_handoff: str = "none"
+    l2_handoff_mean_ms: float = 0.0              # used by "exponential" and "fixed" only
+
+    @classmethod
+    def research(cls, seed: int = 0, **overrides) -> "NetworkConditions":
+        """The default experiment profile: Wi-Fi burst loss at the 0.995-success operating point of Nielsen et al. (0.507 % long-run
+        loss, bursts of mean 129 ms) and the Mishra et al. link-layer handoff. Everything else stays at its plain value."""
+        from .research import param
+        base = dict(seed=seed, loss_percent=param("wifi.loss_percent_995"), loss_model="gilbert-elliott",
+                    ge_mean_bad_ms=param("wifi.mean_bad_ms_995"), l2_handoff="mishra2003-cisco340")
+        base.update(overrides)
+        return cls(**base)
+
+    @classmethod
+    def ideal(cls, seed: int = 0) -> "NetworkConditions":
+        return cls(seed=seed)
 
     def __post_init__(self):
         self.loss_links = tuple(self.loss_links)
@@ -44,13 +72,16 @@ class NetworkConditions:
         return {"latency_scale": self.latency_scale, "link_delay_ms": dict(sorted(self.link_delay_ms.items())),
                 "ha_distance_ms": self.ha_distance_ms, "loss_percent": self.loss_percent,
                 "loss_links": list(self.loss_links), "registration_loss_percent": self.registration_loss_percent,
-                "ha_processing_ms": self.ha_processing_ms, "seed": self.seed}
+                "ha_processing_ms": self.ha_processing_ms, "seed": self.seed,
+                "loss_model": self.loss_model, "ge_mean_bad_ms": self.ge_mean_bad_ms, "l2_handoff": self.l2_handoff,
+                "l2_handoff_mean_ms": self.l2_handoff_mean_ms}
 
     @classmethod
     def from_json(cls, d: dict | None) -> "NetworkConditions":
         d = dict(d or {})
         known = {"latency_scale", "link_delay_ms", "ha_distance_ms", "loss_percent", "loss_links",
-                 "registration_loss_percent", "ha_processing_ms", "seed"}
+                 "registration_loss_percent", "ha_processing_ms", "seed", "loss_model", "ge_mean_bad_ms", "l2_handoff",
+                 "l2_handoff_mean_ms"}
         extra = set(d) - known
         if extra:
             raise ValueError(f"unknown network condition field(s) {sorted(extra)}")
@@ -73,6 +104,16 @@ class NetworkConditions:
             v = getattr(self, name)
             if not num(v) or not (0 <= v < 100):
                 return f"{name} must be a number in [0, 100), got {v!r}"
+        if self.loss_model not in ("bernoulli", "gilbert-elliott"):
+            return f"loss_model must be 'bernoulli' or 'gilbert-elliott', got {self.loss_model!r}"
+        if not num(self.ge_mean_bad_ms) or not (0 < self.ge_mean_bad_ms <= 60_000):
+            return f"ge_mean_bad_ms must be a number in (0, 60000], got {self.ge_mean_bad_ms!r}"
+        from .research import L2_MODELS
+        if self.l2_handoff not in L2_MODELS:
+            return f"l2_handoff must be one of {list(L2_MODELS)}, got {self.l2_handoff!r}"
+        if not num(self.l2_handoff_mean_ms) or not (0 <= self.l2_handoff_mean_ms <= 60_000) or \
+                (self.l2_handoff in ("exponential", "fixed") and self.l2_handoff_mean_ms <= 0):
+            return f"l2_handoff_mean_ms must be in [0, 60000] and > 0 for 'exponential'/'fixed', got {self.l2_handoff_mean_ms!r}"
         if not isinstance(self.seed, int) or isinstance(self.seed, bool) or self.seed < 0:
             return f"seed must be a non-negative integer, got {self.seed!r}"
         for k, v in self.link_delay_ms.items():

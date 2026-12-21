@@ -82,7 +82,7 @@ class MbbTests(unittest.TestCase):
         self.assertEqual(bound, ["10.10.4.2", "10.10.5.2", "10.10.4.2"])         # the binding followed both moves
 
     def test_other_approaches_refuse_mbb_with_a_reason(self):
-        for approach in ("tcp-reconnect", "mip-basic", "ro-model", "quic-migration"):
+        for approach in ("tcp-reconnect", "mip-basic", "quic-migration"):
             r = run_experiment(ExperimentSpec(approach, handoff_mode="mbb", scenario_id=f"u-{approach}"), self.tmp.name)
             self.assertEqual(r.status, "unsupported", approach)
             self.assertIn("make-before-break", r.reason)

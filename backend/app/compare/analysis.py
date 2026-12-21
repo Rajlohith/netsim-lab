@@ -370,6 +370,57 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def factorial_effects(runs: list, metrics=("app_stall_ms", "loss_percent", "handoff_latency_ms")) -> list:
+    """Main effects and two-factor interactions of a 2^k full factorial campaign, per approach configuration and metric.
+
+    Each replicate k has one run per factor combination with the SAME seed (matched). For every replicate the effect of a term T is
+    (1/2^(k-1)) * sum over combinations of sign * y, where sign = product over the factors in T of +1 (high) / -1 (low) -- the standard
+    contrast (Montgomery, Design and Analysis of Experiments). The CI is a Student-t interval over the replicate effects.
+    Rows are used only if the replicate has all 2^k combinations finished."""
+    import itertools
+    from scipy import stats as st
+    fx = [r for r in runs if r.get("status") == "ok" and (r.get("factor") == "factorial" or r.get("condition") == "baseline")]
+    names = sorted({tok.split("=")[0] for r in fx if r.get("factor") == "factorial" for tok in str(r["level"]).split()})
+    if not names:
+        return []
+    k = len(names)
+    out = []
+    for cfg_id in sorted({r["config_id"] for r in fx}):
+        by_rep = {}
+        for r in fx:
+            if r["config_id"] != cfg_id:
+                continue
+            high = frozenset(tok.split("=")[0] for tok in str(r["level"]).split()) if r.get("factor") == "factorial" else frozenset()
+            by_rep.setdefault(r["replicate"], {})[high] = r
+        combos = [frozenset(c) for n in range(k + 1) for c in itertools.combinations(names, n)]
+        reps = [rep for rep, d in by_rep.items() if all(c in d for c in combos)]
+        if len(reps) < 2:
+            continue
+        terms = [(f,) for f in names] + list(itertools.combinations(names, 2))
+        for metric in metrics:
+            for term in terms:
+                vals = []
+                for rep in reps:
+                    tot, ok = 0.0, True
+                    for c in combos:
+                        y = by_rep[rep][c].get(metric)
+                        if y is None:
+                            ok = False
+                            break
+                        tot += y * math.prod(1 if f in c else -1 for f in term)
+                    if ok:
+                        vals.append(tot / 2 ** (k - 1))
+                if len(vals) < 2:
+                    continue
+                m = sum(vals) / len(vals)
+                sd = (sum((v - m) ** 2 for v in vals) / (len(vals) - 1)) ** 0.5
+                h = st.t.ppf(0.5 + CONF / 2, len(vals) - 1) * sd / len(vals) ** 0.5
+                out.append({"config_id": cfg_id, "metric": metric, "term": " x ".join(term), "effect": float(round(m, 4)),
+                            "ci_lo": float(round(m - h, 4)), "ci_hi": float(round(m + h, 4)), "replicates": len(vals),
+                            "significant": not (m - h <= 0 <= m + h)})
+    return out
+
+
 def analyze(results_dir, out_dir=None) -> dict:
     """Recompute every analysis output from the saved results and write them to out_dir (default <results_dir>/analysis)."""
     root = Path(results_dir)
@@ -390,6 +441,10 @@ def analyze(results_dir, out_dir=None) -> dict:
     write_csv(out / "vs_baseline.csv", vsb)
     write_json(out / "vs_baseline.json", vsb)
     write_csv(out / "not_executed_cells.csv", data["cells"])
+    effects = factorial_effects(runs)
+    if effects:
+        write_csv(out / "factorial_effects.csv", effects)
+        write_json(out / "factorial_effects.json", effects)
     write_json(out / "metric_definitions.json", {k: {"unit": v[0], "kind": v[1], "lower_is_better": v[2],
                                                     "tested_across_approaches": v[3], "definition": v[4]} for k, v in METRICS.items()})
     status_counts = defaultdict(int)
@@ -403,7 +458,8 @@ def analyze(results_dir, out_dir=None) -> dict:
                         "paired_test": "Wilcoxon signed-rank (two-sided), matched by replicate seed",
                         "effect": "median of paired differences with percentile-bootstrap CI over pairs",
                         "multiplicity": "Holm-Bonferroni within each (condition, metric) family [approach pairs] or (configuration, metric) family [vs baseline]",
-                        "unit_of_analysis": "one run (own seed); per-handoff values are averaged within a run before inference"},
+                        "unit_of_analysis": "one run (own seed); per-handoff values are averaged within a run before inference",
+                        "factorial_effects": "2^k full factorial: contrast effects per replicate (matched seeds), Student-t CI over replicates"},
             "inputs": {n: _sha(root / n) for n in ("campaign.json", "plan.json", "ledger.jsonl") if (root / n).exists()}}
     write_json(out / "analysis_meta.json", meta)
     (out / "REPORT.md").write_text(render_report(data, summary, comps, vsb, meta))

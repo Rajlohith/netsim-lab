@@ -5,6 +5,7 @@ import { parseHash, hrefFor, ROUTES } from "./router.js";
 import { niceTicks } from "./scale.js";
 import { createPoller } from "./poll.js";
 import { parseNumberField } from "./numbers.js";
+import { CONDITION_CHOICES, formToRequest as f2r, initialForm as iform, validateForm as vform } from "./validation.js";
 
 describe("format", () => {
   it("renders missing values as an em dash, never as zero", () => {
@@ -72,5 +73,18 @@ describe("poller", () => {
     const h = harness(); const seen = []; let release;
     const p = createPoller({ fn: () => new Promise((r) => { release = r; }), onResult: (v) => seen.push(v), schedule: h.schedule, cancel: h.cancel });
     p.start(); p.stop(); release(1); await flush(); expect(seen).toEqual([]);
+  });
+});
+
+
+describe("research-profile conditions", () => {
+  it("sends chosen loss and link-layer models and requires a mean for exponential", () => {
+    const form = iform(null, null);
+    form.approach = "mip-basic"; form.scenario = "baseline";
+    form.conditions.l2_handoff = "exponential";
+    expect(CONDITION_CHOICES.map((c) => c[0])).toEqual(["loss_model", "l2_handoff"]);
+    expect(f2r(form, { approach: null }).conditions).toEqual({ l2_handoff: "exponential" });
+    const errors = vform(form, { capabilities: { limits: { max_duration_s: 600, max_rate_pps: 1000, max_probes: 100000, payload_bytes: [36, 1472] } }, approach: null, scenario: null });
+    expect(JSON.stringify(errors)).toContain("conditions.l2_handoff_mean_ms");
   });
 });

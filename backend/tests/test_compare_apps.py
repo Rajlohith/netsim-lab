@@ -150,14 +150,5 @@ class RealTcpValidation(unittest.TestCase):
         self.assertEqual([r["seq"] for r in rx], list(range(200)))             # strictly in order, nothing missing
         self.assertEqual(sorted({r["src_addr"] for r in rx}), ["127.0.0.1"])
 
-    def test_stall_timeout_policy_is_slower_than_notification(self):
-        fast, _ = self.run_it(tcp_detect="event")
-        slow, _ = self.run_it(tcp_detect="timeout", tcp_detect_timeout_s=0.25)
-        self.assertEqual(slow["loss"]["lost"], 0)
-        self.assertGreater(slow["handoff_summary"]["service_gap_ms_mean"], 200)
-        self.assertLess(fast["handoff_summary"]["service_gap_ms_mean"], 100)
-        self.assertGreater(slow["handoff_summary"]["handoff_latency_ms_mean"], fast["handoff_summary"]["handoff_latency_ms_mean"] + 150)
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..netem.conditions import NetworkConditions, apply_conditions
+from ..netem.research import handoff_l2_delay_ms
 from ..netem.topology_config import load_config
 from ..traffic import wire
 from ..traffic.clock import iso_utc
@@ -45,7 +46,7 @@ class MobilitySpec:
     moves: tuple = ((4.0, "eth-b"), (7.0, "eth-a"))      # (at_s, interface to move to)
     lifetime_s: int = 30
     max_lifetime_s: int = 300
-    detect_delay_ms: float = 20.0                        # modelled movement detection (agent advert / link-up)
+    detect_delay_ms: float = 20.0                        # modelled movement detection (agent advert / link-up); legacy default kept for the protocol tests
     ha_processing_ms: float = 1.0
     mn_key: bytes = DEFAULT_KEY
     ha_key: bytes = DEFAULT_KEY
@@ -98,6 +99,7 @@ class MobilitySim:
         self.sim = Sim()
         self.cfg = apply_conditions(load_config(spec.topology), spec.conditions)
         self.sim.loss_seed = spec.conditions.seed
+        self.sim.ge_mean_bad_ms = spec.conditions.ge_mean_bad_ms if spec.conditions.loss_model == "gilbert-elliott" else 0.0
         self._reg_rng = random.Random(f"netsim-registration-loss:{spec.conditions.seed}")
         self.nodes = build_from_topology(self.sim, self.cfg)
         self.cn, self.ha_node, self.mn_node = self.nodes["cn"], self.nodes["ha"], self.nodes["mn"]
@@ -134,6 +136,7 @@ class MobilitySim:
         self.sent_count = 0
         self.handoffs = 0
         self._pending_handoff = None
+        self._l2_pending = None                # (handoff id, interface) while the link-layer handoff of that movement is running
         self._first_encap, self._first_decap = set(), set()
         self._wire_up()
 
@@ -275,6 +278,9 @@ class MobilitySim:
             return
         self.handoffs += 1
         hid = f"handoff-{self.handoffs}"
+        if self._l2_pending:                              # the previous movement never finished its link-layer handoff
+            self._event(self._l2_pending[0], "handoff_end", "superseded by the next movement during the link-layer handoff")
+            self._l2_pending = None
         self._pending_handoff = hid
         self._attached_for_handoff = False
         self._event(hid, "handoff_start", f"{old} -> {iface}")
@@ -283,15 +289,30 @@ class MobilitySim:
             self._link_down(old)                          # break-before-make: the old link vanishes with the movement
         else:
             self._release_old = old                       # make-before-break: both links up until registered
-        self.mn_node.ifaces[iface][1].go_up()
         self.current_iface = iface
         coa = self.mn_node.ifaces[iface][0].ip
-        self.mip.emit("mn", "link_change", HOME_ADDR, coa, detail=f"link {iface} up, {old} down (emulated movement)")
+        l2_ms = handoff_l2_delay_ms(self.spec.conditions, self.handoffs)     # scan + authenticate + reassociate on the new link
 
         def detected():
+            if self.current_iface != iface:               # the node moved on again before attaching
+                return
             self._attached_for_handoff = True
             self._mn_send(self.mn.attach(coa))
-        self.sim.after(int(self.spec.detect_delay_ms * 1e6), detected)
+
+        def link_up():
+            if self.current_iface != iface:
+                return
+            self._l2_pending = None
+            self.mn_node.ifaces[iface][1].go_up()
+            note = f"; link-layer handoff {l2_ms:.1f} ms" if l2_ms > 0 else ""
+            self.mip.emit("mn", "link_change", HOME_ADDR, coa, detail=f"link {iface} up, {old} down (emulated movement){note}")
+            self.sim.after(int(self.spec.detect_delay_ms * 1e6), detected)
+
+        if l2_ms > 0:
+            self._l2_pending = (hid, iface)
+            self.sim.after(int(l2_ms * 1e6), link_up)
+        else:
+            link_up()
 
     def _link_down(self, ifname):
         link = self.mn_node.ifaces[ifname][1]

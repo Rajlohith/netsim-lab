@@ -3,7 +3,7 @@
   HomeAgentServer  - binds a UDP socket, feeds datagrams to HomeAgent, ticks binding expiry
   MobileNodeClient - one socket bound to the current care-of address (re-bound on every attach)
 CLI: python -m app.mobileip.runtime ha|mn ...  (run inside a namespace as an unprivileged user)
-Control plane port defaults to 4340 (RFC 5944 says 434, which needs privileges).
+Control plane port defaults to messages.UNPRIVILEGED_PORT 4340 (RFC 5944 says 434, which needs privileges).
 """
 from __future__ import annotations
 
@@ -129,7 +129,7 @@ def _common(p):
     p.add_argument("--spi", type=int, default=256)
     p.add_argument("--home-address", required=True)
     p.add_argument("--agent-address", required=True)
-    p.add_argument("--port", type=int, default=M.DEFAULT_PORT)
+    p.add_argument("--port", type=int, default=M.UNPRIVILEGED_PORT)
     p.add_argument("--stop-file", type=Path)
     p.add_argument("--ready-file", type=Path)
     p.add_argument("--dp-req", type=Path, help="data-plane handshake request file (omit = no data plane)")

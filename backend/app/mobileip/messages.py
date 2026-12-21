@@ -1,10 +1,13 @@
-"""Registration Request / Reply wire format, modelled on RFC 5944 section 3 (fixed parts and the
-Mobile-Home Authentication Extension layout).
+"""Registration Request / Reply wire format, RFC 5944 section 3 (fixed parts and the Mobile-Home Authentication Extension).
 
-DEVIATIONS from RFC 5944 (so this is not a compliant implementation):
-  * authenticator = HMAC-SHA256 (32 bytes) instead of the mandatory keyed-MD5 prefix+suffix mode
-  * only the Mobile-Home Authentication Extension (type 32) is understood; no FA/NAI/other extensions
-  * UDP port is configurable (default 4340, not 434: unprivileged tools cannot bind ports < 1024)
+Conformance (clause numbers are RFC 5944; see docs/RFC_5944_CONFORMANCE.md for the full matrix):
+  * UDP port 434 (section 1.8). The emulator uses it. Real sockets (runtime.py, the live demo) use UNPRIVILEGED_PORT because an
+    unprivileged process cannot bind ports below 1024; that is the one deliberate deviation and it is configurable.
+  * Default authenticator: HMAC-MD5, 128 bits, over the UDP payload, all prior extensions and the Type, Length and SPI of the
+    authentication extension (sections 3.5.1, 5.1). HMAC-SHA256 can be selected per security association (an extension: any SPI
+    may be bound to any algorithm, section 3.5.1) and is NOT the default.
+  * SPI 0-255 reserved (section 1.6), registration codes 0/1/128-136 (section 3.4).
+Still absent: Foreign Agent extensions (33, 34), NAI, other extension types, ICMP agent discovery (docs/MOBILE_IP.md).
 """
 from __future__ import annotations
 
@@ -17,7 +20,8 @@ from dataclasses import dataclass, field
 TYPE_REQUEST, TYPE_REPLY = 1, 3
 EXT_MH_AUTH = 32
 LIFETIME_INFINITE = 0xFFFF
-DEFAULT_PORT = 4340
+DEFAULT_PORT = 434                  # RFC 5944 section 1.8
+UNPRIVILEGED_PORT = 4340            # real-socket tools only: ports below 1024 need privileges
 
 # request flags (first byte after type)
 FLAG_S, FLAG_B, FLAG_D, FLAG_M, FLAG_G, FLAG_R, FLAG_T, FLAG_X = 0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01
@@ -36,19 +40,30 @@ class MessageError(ValueError):
     pass
 
 
+ALGORITHMS = {"hmac-md5": hashlib.md5, "hmac-sha256": hashlib.sha256}
+DIGEST_SIZE = {"hmac-md5": 16, "hmac-sha256": 32}
+
+
 @dataclass(frozen=True)
 class SecurityAssociation:
     spi: int
     key: bytes
+    algorithm: str = "hmac-md5"           # RFC 5944 section 3.5.1: the default every implementation MUST support
 
     def __post_init__(self):
         if not (256 <= self.spi <= 0xFFFFFFFF):
             raise ValueError("SPI must be in 256..2^32-1 (0-255 are reserved by RFC 5944)")
         if len(self.key) < 16:
             raise ValueError("key must be at least 16 bytes")
+        if self.algorithm not in ALGORITHMS:
+            raise ValueError(f"unknown algorithm {self.algorithm!r}; known: {sorted(ALGORITHMS)}")
+
+    @property
+    def digest_size(self) -> int:
+        return DIGEST_SIZE[self.algorithm]
 
     def sign(self, data: bytes) -> bytes:
-        return hmac.new(self.key, data, hashlib.sha256).digest()
+        return hmac.new(self.key, data, ALGORITHMS[self.algorithm]).digest()
 
     def verify(self, data: bytes, authenticator: bytes) -> bool:
         return hmac.compare_digest(self.sign(data), authenticator)
@@ -91,7 +106,7 @@ def _ip(b):
 def _with_auth(body: bytes, sa: SecurityAssociation | None) -> bytes:
     if sa is None:
         return body
-    ext = _EXT.pack(EXT_MH_AUTH, 4 + 32, sa.spi)
+    ext = _EXT.pack(EXT_MH_AUTH, 4 + sa.digest_size, sa.spi)
     covered = body + ext
     return covered + sa.sign(covered)
 

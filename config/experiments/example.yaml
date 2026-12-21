@@ -1,21 +1,22 @@
 # Example campaign. Run it with:  make exp-example   (results are written to data/experiments/example)
-# 12 replicates per (condition, approach configuration); one-factor-at-a-time around the baseline; ~370 runs, ~6-8 minutes on one core.
+# 2^3 FULL FACTORIAL (Czitrom, The American Statistician 53(2), 1999): 3 factors at a low (baseline) and a high level, all 8 combinations,
+# 12 replicates, matched seeds across combinations -> main effects and interactions in analysis/factorial_effects.csv.
+# 8 conditions x 6 approach configurations x 12 replicates = ~480 runs, ~8 minutes on one core.
 name: example
 base_seed: 20261028          # every schedule and loss stream is derived from this; change it to draw a different, equally valid sample
-replicates: 12
+replicates: 12               # pilot size; check the precision you need with:  python -m app.compare.trial_study  (Law, Operations Research 31(6), 1983)
 duration_s: 12.0
 rate_pps: 100.0
 payload: 64
 environment: emulated
 approaches: auto             # every approach registered in app/compare/approaches.py; unavailable ones are reported, not dropped
-schedule:
-  first_move_s: [3.5, 4.5]   # first handoff time ~ U(3.5, 4.5) s (seeded per replicate)
-  dwell_s: 3.0               # second handoff = first + dwell + U(-jitter, +jitter)
-  dwell_jitter_s: 0.25
-sweeps:                      # NON-baseline levels; the baseline is always run
-  latency_scale: [2.0]       # every link delay x2
-  loss_percent: [2]          # 2 % independent loss per direction on both access links
-  ha_distance_ms: [100]      # +100 ms one-way on every link touching the Home Agent (Mobile IP based approaches only)
-  detect_delay_ms: [100]     # movement detection 100 ms instead of 20 ms
-  dwell_s: [1.5]             # rapid second handoff
-  registration_loss_percent: [30]   # 30 % of Mobile IP registration messages lost (Mobile IP based approaches only)
+schedule:                    # time between handoffs = 1 s + Exp(mean - 1 s) (RFC 5944 s.1.3 floor); dwell_s is the MEAN
+  dwell_model: exponential
+  dwell_s: 3.0
+  warmup_s: 2.0              # measurement warm-up before the first handoff (first move = warmup + Exp(mean))
+  margin_s: 2.0              # draws leaving < 2 s after the 2nd handoff are redrawn (truncation)
+design: factorial
+factorial:                   # factor: HIGH level (the low level is the baseline value)
+  latency_scale: 2.0         # every link delay x2
+  loss_percent: 5.0          # long-run loss 5 % (Gilbert-Elliott bursts); baseline 0.507 % = Nielsen et al. 2019 Wi-Fi at 0.995 success
+  dwell_s: 2.0               # mean time between handoffs 2 s instead of 3 s

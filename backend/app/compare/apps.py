@@ -7,7 +7,7 @@ A = ack (echo packet).  The app is written against two tiny interfaces so the sa
   * TcpLite in the emulator (virtual time),  * real kernel TCP sockets on loopback (loopback.py),
   * a QUIC stream (quic_sim.py, needs aioquic).
 Reconnection policy (TCP baseline only): `detect="event"` = the OS tells the app about the address change
-(reconnect immediately), `detect="timeout"` = the app only notices a stall after `detect_timeout_s` without data.
+(reconnect immediately), `detect="r1"` = the app reacts when TCP reports R1 (3 retransmissions of one segment, RFC 1122 4.2.3.5).
 Resume protocol: after reconnecting, the client's HELLO carries the next sequence number it needs; the server
 re-sends everything from there out of its buffer.  This is application-level continuity; the TRANSPORT connection
 is NOT preserved.
@@ -121,10 +121,10 @@ class StreamProbeServer:
 class StreamProbeClient:
     """Mobile node."""
 
-    def __init__(self, sched, connect_fn, hooks, *, reconnect=True, detect="event", detect_timeout_s=0.5,
-                 retry_delay_s=0.1, session=SESSION):
+    def __init__(self, sched, connect_fn, hooks, *, reconnect=True, detect="event",
+                 retry_delay_s=0.0, session=SESSION):
         self.sched, self.connect_fn, self.hooks = sched, connect_fn, hooks
-        self.reconnect, self.detect, self.detect_timeout_ns = reconnect, detect, int(detect_timeout_s * 1e9)
+        self.reconnect, self.detect = reconnect, detect
         self.retry_ns, self.session = retry_delay_s, session
         self.next_expected = 0
         self.conn, self.local_ip, self.framer = None, None, None
@@ -136,7 +136,6 @@ class StreamProbeClient:
     def start(self, local_ip):
         self.local_ip = local_ip
         self._open("initial connection")
-        self.sched.call_later(self.detect_timeout_ns / 4e9, self._watchdog)
 
     def stop(self):
         self.stopped = True
@@ -152,6 +151,7 @@ class StreamProbeClient:
         conn.on_connected = lambda c=conn: self._connected(c)
         conn.on_data = lambda d, c=conn: self._data(c, d)
         conn.on_closed = lambda reason, c=conn: self._closed(c, reason)
+        conn.on_r1 = lambda c, k=conn: self._r1(k)
         self.hooks["event"]("note", f"connecting from {self.local_ip} ({why})")
 
     def _connected(self, conn):
@@ -192,13 +192,10 @@ class StreamProbeClient:
         else:
             self.hooks["event"]("failure", f"connection lost and reconnection is not supported: {reason}")
 
-    def _watchdog(self):
-        if self.stopped:
-            return
-        if self.reconnect and self.detect == "timeout" and self.conn is not None and \
-                self.sched.now_ns() - self.last_activity > self.detect_timeout_ns:
-            self._reconnect(f"no data for {self.detect_timeout_ns / 1e9:g}s (stall detected)")
-        self.sched.call_later(self.detect_timeout_ns / 4e9, self._watchdog)
+    def _r1(self, conn):
+        """TCP told the application that one segment has been retransmitted R1 = 3 times (RFC 1122 4.2.3.5)."""
+        if self.detect == "r1" and conn is self.conn:
+            self._reconnect("TCP reported R1 (3 retransmissions of one segment)")
 
     # ---- data ---------------------------------------------------------------------------------------
     def _data(self, conn, data):

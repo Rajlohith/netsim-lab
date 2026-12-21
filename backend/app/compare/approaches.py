@@ -22,15 +22,16 @@ APPROACHES = {a.id: a for a in (
         "tcp-reconnect", "TCP reconnection baseline",
         "No mobility protocol. Application-level behaviour over TCP (RFC 9293). In the emulator TCP is the simplified "
         "TcpLite model; the same application logic is validated over real kernel TCP on loopback.",
-        "The address change kills the TCP connection. The app detects it (OS notification, or a stall timeout), opens a new "
+        "The address change kills the TCP connection. The app detects it (OS notification, or TCP's R1 notice after 3 retransmissions, RFC 1122), opens a new "
         "connection from the new address and resumes the session with its own sequence numbers (HELLO carries the next needed seq).",
         "first new (non-duplicate) data frame delivered to the mobile node on the NEW connection",
         "none specific to mobility (the peer sees a new address and a new connection)",
         "Needs an application that implements resume; an unmodified TCP application simply loses its connection."),
     ApproachInfo(
         "mip-basic", "Basic Mobile IP",
-        "Educational Mobile IPv4-style demonstration. NOT RFC 5944 compliant: HMAC-SHA256 instead of keyed-MD5, "
-        "no Foreign Agent, no ARP, no reverse tunnelling (see docs/MOBILE_IP.md).",
+        "PARTIAL implementation of Mobile IPv4 (RFC 5944), co-located care-of address: registration with HMAC-MD5, port 434, "
+        "retransmission and replay protection. Not implemented: Foreign Agent, agent advertisements, proxy ARP, reverse "
+        "tunnelling (see docs/RFC_5944_CONFORMANCE.md).",
         "Registration with the Home Agent (signed, replay-protected); the Home Agent tunnels (IP-in-IP) packets for the "
         "home address to the current care-of address; replies go direct (triangle routing).",
         "first accepted registration reply (the Home Agent now tunnels to the new care-of address)",
@@ -46,15 +47,6 @@ APPROACHES = {a.id: a for a in (
         "first accepted registration reply",
         "20 bytes of IP-in-IP header per packet (same as basic Mobile IP)",
         "Requires two simultaneously usable links; benefit depends on the hold time (drain) of the old link."),
-    ApproachInfo(
-        "ro-model", "Simplified route-optimisation model",
-        "SIMPLIFIED MODEL inspired by Mobile IPv6 route optimisation (RFC 6275). Route optimisation belongs to Mobile IPv6, "
-        "not Mobile IPv4. This is NOT Mobile IPv6 and NOT a standards implementation (see app/mobileip/ro.py).",
-        "Basic Mobile IP registration plus a Return Routability exchange (home + care-of tokens) and an authenticated Binding "
-        "Update to the correspondent, which then sends directly to the care-of address (IP-in-IP stand-in for the IPv6 routing header).",
-        "Binding Update accepted by the correspondent (route-optimised path active)",
-        "20 bytes of IP-in-IP header per packet on the DIRECT path (Mobile IPv6 uses a 24-byte routing header)",
-        "The correspondent keeps using the old care-of address until the new binding is accepted, so handoff can be slower than via the home agent."),
     ApproachInfo(
         "quic-migration", "QUIC connection migration",
         "Real QUIC engine (aioquic) in the emulator (RFC 9000 section 9 connection migration). Requires aioquic.",
@@ -82,11 +74,6 @@ SUPPORT = {
         "loopback": ("unsupported", "needs kernel tunnels and routing, which loopback sockets do not provide"),
         "live": ("unverified", "live demo with overlap ordering; written but not run in the development sandbox"),
     },
-    "ro-model": {
-        "emulated": ("supported", "simplified RO model on the emulated network"),
-        "loopback": ("unsupported", "needs routing and tunnels"),
-        "live": ("unsupported", "the RO model has no kernel data plane / daemons (emulator only)"),
-    },
     "quic-migration": {
         "emulated": ("supported", "real aioquic engine driven in virtual time; runnable only when aioquic is installed (pip install aioquic); verified end to end with aioquic 1.8.0"),
         "loopback": ("unsupported", "no loopback QUIC harness implemented (the emulator drives aioquic in virtual time instead)"),
@@ -99,7 +86,6 @@ MBB_CAPABLE = {"mip-mbb"}
 MBB_REASON = {
     "tcp-reconnect": "the TCP baseline does not use link overlap (it does not pre-establish the new connection), so an MBB run would just delay link release",
     "mip-basic": "basic Mobile IP is break-before-make by definition here; use approach 'mip-mbb' for the overlap variant",
-    "ro-model": "the RO model is only defined for break-before-make",
     "quic-migration": "this harness does not exploit link overlap (no probing of the new path before the old one is released)",
 }
 
@@ -108,7 +94,7 @@ MBB_REASON = {
 # Everything else (approach ids, where each can run, why not) is discovered from APPROACHES / SUPPORT above, not listed again.
 # (variant label, ExperimentSpec overrides)
 VARIANTS = {
-    "tcp-reconnect": (("notify", {"tcp_detect": "event"}), ("stall-timeout", {"tcp_detect": "timeout"})),
+    "tcp-reconnect": (("notify", {"tcp_detect": "event"}), ("r1-notice", {"tcp_detect": "r1"})),
 }
 
 

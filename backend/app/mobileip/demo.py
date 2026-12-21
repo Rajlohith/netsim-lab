@@ -28,7 +28,7 @@ from . import dataplane as dp
 from .analyze import analyze_mip_run
 from .applier import LinuxDataPlaneApplier
 from .events import MipEventLog
-from .messages import DEFAULT_PORT
+from .messages import UNPRIVILEGED_PORT as DEFAULT_PORT
 from .runtime import RealClock
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]

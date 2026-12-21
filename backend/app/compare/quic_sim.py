@@ -10,6 +10,8 @@ local address changed (delivered `detect_delay_ms` after the link change, like f
 Scope (do NOT generalise): this shows client-initiated QUIC connection migration for an application written to
 use QUIC. It does not make arbitrary TCP applications mobile; an unmodified TCP application gains nothing from it.
 Server-side limitations of this harness: one connection, one stream, no 0-RTT, no preferred address, no retry.
+
+References: RFC 9000 s.9 (connection migration), RFC 9002; Langley et al., ACM SIGCOMM 2017. See docs/TRACEABILITY.md.
 """
 from __future__ import annotations
 

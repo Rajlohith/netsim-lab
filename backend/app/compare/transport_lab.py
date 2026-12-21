@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..mobileip.simnet import Sim, build_from_topology
 from ..netem.conditions import apply_conditions
+from ..netem.research import handoff_l2_delay_ms
 from ..netem.topology_config import load_config
 from ..traffic import wire
 from .apps import StreamProbeClient, StreamProbeServer
@@ -43,6 +44,7 @@ class TransportLab:
         self.sim = Sim()
         self.cfg = apply_conditions(load_config(spec.topology), spec.conditions)
         self.sim.loss_seed = spec.conditions.seed
+        self.sim.ge_mean_bad_ms = spec.conditions.ge_mean_bad_ms if spec.conditions.loss_model == "gilbert-elliott" else 0.0
         self.nodes = build_from_topology(self.sim, self.cfg)
         self.cn, self.mn = self.nodes["cn"], self.nodes["mn"]
         self.cn_addr = next(iter(self.cn.ifaces.values()))[0].ip
@@ -59,6 +61,7 @@ class TransportLab:
         self.files = ProbeFiles(self.run_dir, spec.scenario_id, spec.run_id, self.session_id, self.sim.clock)
         self.log = ApproachEventLog(self.run_dir / "approach_events.csv", self.sim.clock, spec.approach)
         self.handoffs, self._pending, self._attached, self._release_old = 0, None, False, None
+        self._l2_pending = None
         self.hooks = {"sent": self.files.sent, "echo": lambda seq, m, w, size: self.files.echo(seq, size),
                       "recv": self._recv, "event": self._event, "signal_tx": lambda n: self.log.emit("mn", "signal_tx", n, "resume hello")}
         self.server = self.client = None
@@ -91,22 +94,39 @@ class TransportLab:
             return
         self.handoffs += 1
         hid = f"handoff-{self.handoffs}"
+        if self._l2_pending:                              # the previous movement never finished its link-layer handoff
+            self.files.event(self._l2_pending, "handoff_end", "superseded by the next movement during the link-layer handoff")
+            self._l2_pending = None
         self._pending, self._attached = hid, False
         self.files.event(hid, "handoff_start", f"{old} -> {iface}")
-        self.log.emit("mn", "link_change", 0, f"{old} -> {iface}")
         if self.spec.handoff_mode == "mbb":
             self._release_old = old
         else:
             self._link_down(old)
-        self.mn.ifaces[iface][1].go_up()
         self.current_iface = iface
         ip = self.mn_ip(iface)
+        l2_ms = handoff_l2_delay_ms(self.spec.conditions, self.handoffs)      # scan + authenticate + reassociate on the new link
 
         def detected():
+            if self.current_iface != iface:
+                return
             self._attached = True
             self.log.emit("mn", "attach", 0, str(ip))
             self.on_attached(ip)
-        self.sim.after(int(self.spec.detect_delay_ms * 1e6), detected)
+
+        def link_up():
+            if self.current_iface != iface:
+                return
+            self._l2_pending = None
+            self.mn.ifaces[iface][1].go_up()
+            self.log.emit("mn", "link_change", 0, f"{old} -> {iface}" + (f"; link-layer handoff {l2_ms:.1f} ms" if l2_ms > 0 else ""))
+            self.sim.after(int(self.spec.detect_delay_ms * 1e6), detected)
+
+        if l2_ms > 0:
+            self._l2_pending = hid
+            self.sim.after(int(l2_ms * 1e6), link_up)
+        else:
+            link_up()
 
     def recovered(self, detail):
         if not (self._pending and self._attached):
@@ -171,10 +191,10 @@ class TcpLab(TransportLab):
         self.cn_stack.listen(SERVER_PORT, self.server.on_accept)
         self.client = StreamProbeClient(
             self.sched, lambda ip: self.mn_stack.connect(ip, self.cn_addr, SERVER_PORT), self.hooks,
-            reconnect=True, detect=s.tcp_detect, detect_timeout_s=s.tcp_detect_timeout_s, session=self.session_id)
+            reconnect=True, detect=s.tcp_detect, session=self.session_id)
         self.sim.at(self.t0, lambda: self.client.start(self.mn_ip(s.initial_iface)))
         self.server.start(self.t0 + int(s.probe_start_s * 1e9))
-        # stop the stall watchdog shortly after the stream legitimately ends (otherwise it would 'detect' the silence)
+        # stop the client shortly after the stream legitimately ends
         self.sim.at(self.t0 + int((s.duration_s + 0.2) * 1e9), self.client.stop)
 
     def _seg(self, direction, kind, nbytes):
@@ -196,5 +216,5 @@ class TcpLab(TransportLab):
                                "connections_opened": c.connections_opened,
                                "server_resent_after_replace": self.server.resends},
                 "model": {"transport": "TcpLite (simplified TCP model, see app/compare/tcplite.py)",
-                          "detect": self.spec.tcp_detect, "detect_timeout_s": self.spec.tcp_detect_timeout_s,
+                          "detect": self.spec.tcp_detect,
                           "tcp_stats_mn": self.mn_stack.stats, "tcp_stats_cn": self.cn_stack.stats}}

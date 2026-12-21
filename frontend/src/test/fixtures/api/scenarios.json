@@ -7,7 +7,6 @@
         "mip-basic",
         "mip-mbb",
         "quic-migration",
-        "ro-model",
         "tcp-reconnect"
       ],
       "id": "baseline",
@@ -44,7 +43,6 @@
         "mip-basic",
         "mip-mbb",
         "quic-migration",
-        "ro-model",
         "tcp-reconnect"
       ],
       "id": "high-latency",
@@ -81,7 +79,6 @@
         "mip-basic",
         "mip-mbb",
         "quic-migration",
-        "ro-model",
         "tcp-reconnect"
       ],
       "id": "lossy-access",
@@ -116,8 +113,7 @@
       "description": "+100 ms one-way delay on every link that touches the Home Agent.",
       "effective_for_approaches": [
         "mip-basic",
-        "mip-mbb",
-        "ro-model"
+        "mip-mbb"
       ],
       "id": "distant-home-agent",
       "note": "the setting acts through the Home Agent: for the other approaches the run executes unchanged and the response carries a warning",
@@ -153,7 +149,6 @@
         "mip-basic",
         "mip-mbb",
         "quic-migration",
-        "ro-model",
         "tcp-reconnect"
       ],
       "id": "slow-movement-detection",
@@ -190,7 +185,6 @@
         "mip-basic",
         "mip-mbb",
         "quic-migration",
-        "ro-model",
         "tcp-reconnect"
       ],
       "id": "rapid-second-handoff",
@@ -225,8 +219,7 @@
       "description": "Extra loss of 30 % applied only to Mobile IP registration requests and replies, on top of any link loss.",
       "effective_for_approaches": [
         "mip-basic",
-        "mip-mbb",
-        "ro-model"
+        "mip-mbb"
       ],
       "id": "lossy-registration",
       "note": "the setting acts through the Home Agent: for the other approaches the run executes unchanged and the response carries a warning",

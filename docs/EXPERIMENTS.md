@@ -22,15 +22,11 @@ to reproduce a reported finding. The framework **extends** the comparison runner
 | Charts | PNG charts from saved analysis | `app/compare/plots.py` |
 | Reproduction | re-run saved runs and compare byte-for-byte | `app/compare/reproduce.py` |
 
-### A defect found and fixed on the way (TcpLite)
+### TcpLite follows the RFC timers
 
-`tcplite.py` documented "go-back-N via RTO" but retransmitted **only the head segment** on a timeout, while its receiver discards
-out-of-order data. Without random loss this never mattered; with 0.5 % loss delivery collapsed (52 % of probes never arrived, RTO
-backed off to its maximum) — a model artefact, not a TCP property. The timeout now resends all outstanding segments, as documented.
-Check performed: the `matrix` command was run before and after; all handoff/loss/RTT metrics and raw CSVs are byte-identical, only
-the internal TcpLite counters of the `tcp-reconnect/stall-timeout` run changed (segments, bytes and send failures on the dead old
-connection: 2024→2069, 154652→159557, 4→10). **TcpLite still has no fast retransmit, SACK or congestion control**, so its results under
-loss (especially ≥ 5 %) describe the model and are flagged `model_limit_note` in every export.
+TcpLite uses RFC 6298 timers (initial and minimum RTO 1 s, maximum 60 s), retransmits only the earliest segment on a timeout, performs
+fast retransmit after three duplicate ACKs (RFC 5681) with a receiver that buffers out-of-order data, and gives up after R2 (100 s data,
+180 s SYN, RFC 1122). Congestion control is not modelled and is flagged in every export (`model_limit_note`).
 
 ## 2. Commands
 
@@ -70,11 +66,11 @@ configuration needs another directory.
 
 ## 3. Experimental design
 
-* **Approach configurations** come from the registry: `tcp-reconnect` (two variants: `notify`, `stall-timeout`), `mip-basic`,
-  `mip-mbb`, `ro-model`, `quic-migration`. Cells that cannot run are **listed with the reason, never dropped**: `unavailable`
+* **Approach configurations** come from the registry: `tcp-reconnect` (two variants: `notify`, `r1-notice`), `mip-basic`,
+  `mip-mbb`, `quic-migration`. Cells that cannot run are **listed with the reason, never dropped**: `unavailable`
   (e.g. `aioquic` not installed), `unsupported`, or `not_applicable`
   (a Home Agent distance cannot affect TCP, which never uses the Home Agent).
-* **Conditions**: one baseline plus one-factor-at-a-time sweeps:
+* **Design**: `design: factorial` (default) is a 2^k full factorial: each factor has its baseline value (low) and one high level, every combination is run (Czitrom, *The American Statistician* 53(2), 1999, argues for designed experiments over one-factor-at-a-time). Replicates are matched by seed, so `analysis/factorial_effects.csv` gives main effects and two-factor interactions with Student-t intervals over replicates. `design: ofat` keeps the old baseline plus one-factor-at-a-time sweeps and cannot estimate interactions. Factors:
 
   | factor | meaning |
   |---|---|
@@ -87,12 +83,11 @@ configuration needs another directory.
   | `ha_processing_ms` | Home Agent registration processing time |
   | `old_link_hold_ms` | make-before-break old-link hold (`mip-mbb` only) |
 
-  Interactions between factors are **not** estimated.
-* **Replicates and seeds.** Replicate *k* draws its handoff schedule (first handoff ~ U(3.5, 4.5) s, second after `dwell_s` ±0.25 s)
+  Replicate count: a pilot size; `python -m app.compare.trial_study` and `stats.required_n` give the count needed for a target confidence-interval half-width (independent-replications method, Law, *Operations Research* 31(6), 1983).
+* **Replicates and seeds.** Replicate *k* draws its handoff schedule (research schedule: first handoff after a 2 s warm-up plus an exponential, later handoffs 1 s plus an exponential with mean `dwell_s`; `legacy` is the old uniform schedule)
   from `SeedSequence([base_seed, k, 2])` and its loss seed from `SeedSequence([base_seed, k, 1])`. These do **not** depend on the
   approach or the condition: every approach and every condition sees the same 12 schedules (*common random numbers*). That makes
-  the comparisons matched pairs and removes schedule noise from them. Without the schedule jitter a deterministic emulator would
-  return identical replicates (some cells still do — see "degenerate" below).
+  the comparisons matched pairs and removes schedule noise from them. The research profile also draws the link-layer handoff delay and the bursty loss per replicate.
 * **Traffic**: identical in every run (UDP-style probes at 100 pps, 64 B payload, 12 s) unless the config changes it; deviations are
   recorded in the run's `experiment.json`/`runs.csv` (`p_*` columns).
 
@@ -163,39 +158,14 @@ Each metric carries a provenance label in `summary.csv` and a definition in `met
 
 ## 8. Limitations
 
-* Fixed link delays (no jitter, queueing or bandwidth limits in the emulator); loss is independent per packet and direction.
+* Fixed link delays (no jitter, queueing or bandwidth limits in the emulator); loss is a Gilbert-Elliott burst channel per link direction in the research profile.
 * TcpLite simplifications (see §1); the QUIC adapter only runs when `aioquic` is installed (it is in `requirements.txt`); `live`/namespace environments are not part of campaigns.
-* One topology, one traffic load, one handoff pattern (two alternating handoffs); one-factor-at-a-time sweeps only.
+* One topology, one traffic load, one handoff pattern (two alternating handoffs); two alternating handoffs only.
 * Replicates vary the seeded handoff schedule and loss draws; they do not vary protocol parameters or the topology.
 * The reference numbers below come from the 12-replicate example campaign; the 20-replicate standard campaign is defined in `config/experiments/standard.yaml`.
 
-## 9. Reference results of the example campaign
+## 9. Results
 
-These are the values produced by `make exp-example` (the campaign is deterministic for a given seed and code version).
-
-Campaign `example`: 372 runs (12 replicates × 31 cells), all finished (`ok`), emulated environment, 12 s runs, 100 pps probes.
-In the reference run QUIC was **not measured** (`aioquic` was not installed there → reported as `unavailable` in `not_executed_cells.csv`);
-Home-Agent factors skip TCP/QUIC (`not_applicable`). The full tables are in `analysis/`; `analysis/REPORT.md` is generated from them.
-Everything below is *simulator-generated*; intervals are exact 95 % CIs of the median over 12 independent runs.
-
-**Baseline application stall** (median [CI], ms): `mip-mbb` 20 (identical in all runs), `mip-basic` 80 [80, 85], `tcp-reconnect-notify`
-104.8 [104, 106], `ro-model` 160 [160, 165], `tcp-reconnect-stall-timeout` 636 [610, 658]. All 10 pairwise differences are distinguishable
-(12/12 matched pairs in the same direction, Holm-adjusted p = 0.0049 — the smallest value attainable with n = 12 and 10 pairs). "Lower stall"
-here means exactly that, for this metric, in this simulator and these conditions; it is not an overall ranking (see signalling cost and
-path stretch next).
-
-**Other metrics.** Handoff latency to each approach's own recovery point, signalling bytes (`mip-*` 120, `tcp` 138, `ro-model` 202 per handoff)
-and path stretch (`mip-basic`/`mip-mbb` 1.25, others 1.00 at baseline) are *identical in every replicate*: they are reported as deterministic
-differences, without p-values. Probe loss at baseline: `mip-basic` 1.22 %, `ro-model` 2.61 %, `mip-mbb` and both TCP variants 0 % — TCP
-retransmits, so this is not like-for-like (flagged in every loss comparison).
-
-**Effect of conditions (same approach vs baseline, matched pairs, Holm):**
-* Home Agent +100 ms: `mip-basic` stall 80 → 170 ms (+90), handoff latency +200 ms and path stretch 1.25 → 6.95 (deterministic); `ro-model` stall
-  160 → 252; `mip-mbb` stall unchanged at 20. After route optimisation `ro-model` path stretch stays 1.00.
-* All link delays ×2: every approach's stall increases (e.g. `mip-basic` 130, `ro-model` 295, `tcp-notify` 186).
-* 2 % loss on the access links: `mip-basic` 82, `mip-mbb` 22, `ro-model` 165 ms (hardly changed). `tcp-reconnect` medians rise to 776 [252, 940]
-  and 654 [638, 958] ms, **but TcpLite has no fast retransmit/SACK, so this describes the model, not TCP**. At least one `ro-model` run had a handoff that never recovered.
-* 30 % registration-message loss: heavy tails — `mip-basic` 85 [80, 580], `ro-model` 665 [165, 2810]; the worst runs contain up to 1–2 handoffs that never
-  recovered (`handoffs_unrecovered`, reported, not hidden). `mip-mbb`'s application stall stays 20 ms because its old link stays up, even though
-  a handoff did not complete in at least one run.
-* Movement-detection delay 100 ms and a 1.5 s dwell: detection delay lengthens the break-before-make stalls (`mip-basic` 160, `ro-model` 240); the dwell change does not alter the medians.
+No result numbers are quoted here. Earlier versions of this file listed medians from the fixed-delay model; those no longer apply.
+Run `make exp-example` and read `data/experiments/example/analysis/REPORT.md` (medians with confidence intervals, matched-pair tests,
+Holm correction) and `factorial_effects.csv` (main effects and interactions per approach and metric). All numbers are simulator-generated.

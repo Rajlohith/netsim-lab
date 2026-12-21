@@ -11,7 +11,7 @@ from app.compare.experiment import ExperimentSpec
 from app.compare.quic_sim import quic_available
 from app.compare.runner import check, run_experiment
 
-RUNNABLE = ("tcp-reconnect", "mip-basic", "mip-mbb", "ro-model")
+RUNNABLE = ("tcp-reconnect", "mip-basic", "mip-mbb")
 FILES = ("sent.csv", "received.csv", "echoes.csv", "events.csv", "approach_events.csv", "sender.meta.json",
          "receiver.meta.json", "scenario.json", "experiment_summary.json", "experiment.json", "metrics.json",
          "comparison_metrics.json")
@@ -62,7 +62,7 @@ class CommonInterfaceTests(unittest.TestCase):
         self.assertEqual(self.results["mip-mbb"].metrics["loss"]["lost"], 0)
         self.assertEqual(self.results["tcp-reconnect"].metrics["loss"]["lost"], 0)
         self.assertEqual(self.results["tcp-reconnect"].metrics["mobility_overhead"]["mobility_bytes_per_packet"], 0.0)
-        for a in ("mip-basic", "mip-mbb", "ro-model"):
+        for a in ("mip-basic", "mip-mbb"):
             self.assertEqual(self.results[a].metrics["mobility_overhead"]["mobility_bytes_per_packet"], 20.0)
 
     def test_continuity_flags_distinguish_the_approaches(self):
@@ -70,7 +70,7 @@ class CommonInterfaceTests(unittest.TestCase):
         self.assertFalse(c["tcp-reconnect"]["transport_connection_preserved"])
         self.assertEqual(c["tcp-reconnect"]["connections_opened"], 3)
         self.assertFalse(c["tcp-reconnect"]["endpoint_address_preserved"])
-        for a in ("mip-basic", "mip-mbb", "ro-model"):
+        for a in ("mip-basic", "mip-mbb"):
             self.assertTrue(c[a]["endpoint_address_preserved"])
             self.assertIsNone(c[a]["transport_connection_preserved"])          # UDP probes: there is no connection to preserve
 
@@ -79,13 +79,7 @@ class CommonInterfaceTests(unittest.TestCase):
         self.assertEqual(e["effective_handoff_mode"], "mbb")
         e = json.loads((self.results["mip-basic"].run_dir / "experiment.json").read_text())
         self.assertEqual(e["effective_handoff_mode"], "bbm")
-        self.assertIn("NOT RFC 5944", e["approach"]["status"])
-
-    def test_ro_model_is_labelled_as_a_simplified_model_of_mobile_ipv6(self):
-        info = approaches.APPROACHES["ro-model"]
-        self.assertIn("Mobile IPv6", info.status)
-        self.assertIn("NOT Mobile IPv6", info.status)
-        self.assertIn("not Mobile IPv4", info.status)
+        self.assertIn("PARTIAL implementation of Mobile IPv4 (RFC 5944)", e["approach"]["status"])
 
     def test_quic_scope_statement_does_not_claim_tcp_support(self):
         info = approaches.APPROACHES["quic-migration"]
@@ -168,12 +162,11 @@ class MatrixTests(unittest.TestCase):
                 if r.status != "ok":
                     self.assertIn(r.reason, md)
             self.assertIn("UNVERIFIED", md)
-            self.assertIn("NOT Mobile IPv6", md)
             data = json.loads((Path(d) / "comparison.json").read_text())
             self.assertEqual(len(data), len(results))
             self.assertEqual({x["status"] for x in data} <= {"ok", "unsupported", "unavailable", "failed"}, True)
             ok = [x for x in data if x["status"] == "ok"]
-            self.assertGreaterEqual(len(ok), 5)                                  # tcp x2, mip-basic, mip-mbb, ro-model
+            self.assertGreaterEqual(len(ok), 5)                                  # tcp x2, mip-basic, mip-mbb, quic
             self.assertNotIn("failed", {x["status"] for x in data})
 
 

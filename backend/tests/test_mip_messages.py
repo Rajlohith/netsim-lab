@@ -10,13 +10,13 @@ A = ipaddress.IPv4Address
 class MessageTests(unittest.TestCase):
     def test_request_roundtrip_with_authentication(self):
         data, req = raw_request(lifetime=120)
-        self.assertEqual(len(data), 24 + 6 + 32)                        # fixed part + ext header/SPI + HMAC-SHA256
+        self.assertEqual(len(data), 24 + 6 + 16)                        # fixed part + ext header/SPI + HMAC-MD5 (RFC 5944 default)
         d = M.decode_request(data)
         self.assertEqual((d.flags, d.lifetime, str(d.home_address), str(d.home_agent), str(d.care_of_address)),
                          (M.FLAG_D, 120, HOME, AGENT, "10.10.4.2"))
         self.assertEqual((d.identification, d.spi), (req.identification, 256))
         self.assertTrue(SA.verify(d.signed, d.authenticator))
-        self.assertEqual(d.signed, data[:-32])                          # authenticator covers everything before it
+        self.assertEqual(d.signed, data[:-16])                          # authenticator covers everything before it
 
     def test_every_covered_byte_is_protected(self):
         data, _ = raw_request()

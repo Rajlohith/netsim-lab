@@ -3,6 +3,8 @@
 Implemented: header build/parse with checksum verification, encapsulation with inner-TTL decrement,
 DF copy, TOS copy, decapsulation with validation. Not implemented: fragmentation/reassembly,
 ICMP errors (e.g. "fragmentation needed"), tunnel-loop detection, minimal encapsulation, GRE.
+
+References: RFC 2003. See docs/TRACEABILITY.md.
 """
 from __future__ import annotations
 

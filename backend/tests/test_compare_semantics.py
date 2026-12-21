@@ -77,7 +77,7 @@ class WorkloadParity(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         base = ExperimentSpec("tcp-reconnect", rate_pps=37, payload=200, duration_s=8, moves=((3.0, "eth-b"), (6.0, "eth-a")))
         cls.runs = {a: run_experiment(replace(base, approach=a, scenario_id=""), cls.tmp.name)
-                    for a in ("tcp-reconnect", "mip-basic", "mip-mbb", "ro-model")}
+                    for a in ("tcp-reconnect", "mip-basic", "mip-mbb")}
 
     @classmethod
     def tearDownClass(cls):
@@ -129,7 +129,7 @@ class Provenance(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def test_emulated_results_say_they_are_simulated(self):
-        for a in ("tcp-reconnect", "mip-basic", "mip-mbb", "ro-model"):
+        for a in ("tcp-reconnect", "mip-basic", "mip-mbb"):
             p = run_experiment(ExperimentSpec(a), self.tmp.name).metrics["provenance"]
             self.assertEqual(p["data_origin"], "simulated", a)
             self.assertIn("virtual", p["clock"])

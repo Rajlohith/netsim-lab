@@ -32,7 +32,6 @@ export const shortId = (id) => (id ? String(id).replace(/^exp-/, "").slice(0, 8)
 export const APPROACH_NAMES = {
   "tcp-reconnect": "TCP reconnection",
   "mip-basic": "Mobile IP (basic)",
-  "ro-model": "Route optimisation (model)",
   "mip-mbb": "Mobile IP make-before-break",
   "quic-migration": "QUIC migration",
 };

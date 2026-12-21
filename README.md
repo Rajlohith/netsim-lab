@@ -1,10 +1,12 @@
 # NetSim Lab
 
-A Computer Networks laboratory for studying **mobility and handoff**: five ways of keeping a moving host reachable (TCP reconnection, Mobile IP, make-before-break Mobile IP, route optimisation and QUIC connection migration), run through one common experiment interface, measured with the same metrics, analysed statistically, and explored in a React dashboard backed by a FastAPI service.
+A Computer Networks laboratory for studying **mobility and handoff**: four ways of keeping a moving host reachable (TCP reconnection, Mobile IP, make-before-break Mobile IP and QUIC connection migration), run through one common experiment interface, measured with the same metrics, analysed statistically, and explored in a React dashboard backed by a FastAPI service.
 
 NetSim Lab builds a small, isolated network (a correspondent node, a home agent, a mobile node and two access networks), moves the mobile node from one access network to the other while a stream of sequence-numbered UDP probes keeps flowing, and records exactly what the application experienced: how many packets were lost, how long the service stalled, how many bytes of overhead the mobility mechanism added, and how long recovery took.
 
 Every approach is run under the same traffic, the same topology and the same handoff schedule, so the numbers are directly comparable. Experiments can be launched from the command line, from the REST API, or from the dashboard; their raw measurements are always saved to disk, and every chart, table and export is derived from those saved files.
+
+**Parameters and standards:** every number that drives a result is listed with its source in [docs/RESEARCH_BASIS.md](docs/RESEARCH_BASIS.md); protocol conformance is in [docs/RFC_5944_CONFORMANCE.md](docs/RFC_5944_CONFORMANCE.md).
 
 **Everything in this project runs on simulated or loopback networks.** The measurements describe the behaviour of the emulator under the stated parameters, not the behaviour of any real network. This is stated again wherever results are shown, including inside the dashboard.
 
@@ -199,10 +201,9 @@ Other capabilities worth knowing about: seven named network scenarios (baseline,
 
 | Approach | Id | What it is | Overhead | Notes |
 |---|---|---|---|---|
-| TCP reconnection | `tcp-reconnect` | No mobility protocol. The address change kills the TCP connection; the application detects it (OS notification or stall timeout), reconnects from the new address and resumes its session. Two detection variants: `notify` and `stall-timeout` | none specific | In the emulator TCP is a simplified model (TcpLite); the same application logic is also validated over real kernel TCP on loopback |
-| Basic Mobile IP | `mip-basic` | Educational Mobile IPv4-style demonstration: signed, replay-protected registration with the Home Agent, IP-in-IP tunnelling to the care-of address, direct replies (triangle routing) | 20 B per packet | Not RFC 5944 compliant: HMAC-SHA256 instead of keyed MD5, no foreign agent, no ARP, no reverse tunnelling |
+| TCP reconnection | `tcp-reconnect` | No mobility protocol. The address change kills the TCP connection; the application detects it (OS notification, or TCP's own R1 notice after 3 retransmissions, RFC 1122), reconnects from the new address and resumes its session. Two detection variants: `notify` and `r1-notice` | none specific | In the emulator TCP is a simplified model (TcpLite); the same application logic is also validated over real kernel TCP on loopback |
+| Basic Mobile IP | `mip-basic` | Partial Mobile IPv4 (RFC 5944) implementation: signed, replay-protected registration with the Home Agent, IP-in-IP tunnelling to the care-of address, direct replies (triangle routing) | 20 B per packet | Partial RFC 5944 conformance: see `docs/RFC_5944_CONFORMANCE.md` |
 | Mobile IP, make-before-break | `mip-mbb` | Basic Mobile IP with an overlap period: the new link is up before the old one is released | 20 B per packet | A testbed extension, not a separate protocol |
-| Route optimisation (model) | `ro-model` | Basic Mobile IP plus a Return Routability exchange and an authenticated Binding Update, after which the correspondent sends directly to the care-of address | 20 B per packet on the direct path | A simplified model inspired by Mobile IPv6 route optimisation. It is not Mobile IPv6 |
 | QUIC connection migration | `quic-migration` | A real QUIC engine (`aioquic`) migrating one connection to a new path with a fresh connection ID and path validation | none specific | `aioquic` is in `requirements.txt` and installed by `make setup`. If the library is missing the option stays visible but disabled with the install hint (`pip install aioquic`). Works only for applications that use QUIC; it does not make arbitrary TCP applications mobile |
 
 The project deliberately separates what is implemented protocol behaviour from what is a simplified emulation. See [`docs/MOBILE_IP.md`](docs/MOBILE_IP.md) and [`docs/MOBILITY_COMPARISON.md`](docs/MOBILITY_COMPARISON.md) for exactly what each approach does and does not claim.
@@ -323,17 +324,10 @@ Details: [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md), [`docs/TRAFFIC_MEASUREMEN
 | Signalling volume | Messages and bytes exchanged per handoff |
 | Path stretch | Ratio of the path actually used to the direct path |
 
-Baseline medians from a reference run of the example campaign (12 replicates per approach, simulator-generated; `make exp-example` regenerates them together with confidence intervals and caveats):
-
-| Approach | Application stall, median (ms) | Probe loss, median (%) |
-|---|---|---|
-| Mobile IP, make-before-break | 20.0 | 0.00 |
-| Basic Mobile IP | 80.0 | 1.22 |
-| TCP reconnection (OS notification) | 104.75 | 0.00 (reliable transport, loss appears as delay) |
-| Route optimisation (model) | 160.0 | 2.61 |
-| TCP reconnection (stall timeout) | 636.25 | 0.00 |
-
-These describe the emulator under its stated parameters. Some cells have zero-width intervals because the simulator is deterministic there.
+Results depend on the profile and on the campaign you run. `make exp-example` (a 2^3 full factorial, 12 replicates) writes medians with
+confidence intervals, matched-pair tests and, in `analysis/factorial_effects.csv`, the main effects and interactions of the factors.
+The default `research` profile draws the link-layer handoff delay, the burst loss and the time between handoffs from the models in
+`docs/RESEARCH_BASIS.md`, so loss per handoff varies from run to run. Numbers from earlier versions of this project (fixed delays) are not valid and were removed.
 
 ---
 
@@ -485,8 +479,6 @@ A few tests are skipped on purpose when the machine lacks something (`aioquic`, 
 | Concurrency | Concurrent-job and queue limits, a duplicate-run guard (unique index), one job manager per data directory, writes inside `BEGIN IMMEDIATE` |
 | Secrets | Optional bearer token compared in constant time; `.env` is git-ignored; no credentials in the repository |
 
-The one cryptographic constant in the code (`RO_SECRET` in the route-optimisation simulation) is labelled demo-only.
-
 ---
 
 ## Repository structure
@@ -502,7 +494,7 @@ netsim-lab/
 │   │   │                            validation, results, exports, catalog
 │   │   ├── netem/                   namespace topology: plans, safety allow-list, runner, CLI
 │   │   ├── traffic/                 UDP probe sender/receiver, metrics, recorder, clock, loopback proxy
-│   │   ├── mobileip/                home agent, mobile node, registration, IP-in-IP, route optimisation,
+│   │   ├── mobileip/                home agent, mobile node, registration, IP-in-IP,
 │   │   │                            discrete-event network simulator
 │   │   └── compare/                 common experiment interface, approach adapters, TcpLite,
 │   │                                QUIC adapter, campaigns, statistics, plots, reproducibility check
@@ -520,7 +512,8 @@ netsim-lab/
 │
 ├── config/
 │   ├── topology.yaml                the five-node lab (nodes, links, routes, netem values)
-│   ├── topology_ro.yaml             topology variant for route optimisation
+│   ├── topology_ro.yaml             legacy fixed-delay topology (ideal profile, used by the mechanics tests)
+│   ├── topology_research.yaml       default topology: 802.11b-class access links (docs/RESEARCH_BASIS.md)
 │   ├── scenarios/                   handoff schedules
 │   ├── api/scenarios.yaml           the seven named scenarios offered by the API
 │   └── experiments/                 campaign definitions (example: 372 runs, standard: about 1,700 runs)
@@ -547,7 +540,7 @@ Created at run time and git-ignored: `.venv/` (Python environment), `frontend/no
 | Job execution | Worker **processes**, each in its own process group, with timeout, cancel and crash recovery |
 | Network emulation | Linux network namespaces, veth pairs, iproute2 (`ip`), `tc netem` |
 | Traffic | UDP probes over sockets, monotonic clocks |
-| Mobility | Own Mobile IP implementation (HMAC-SHA256, IP-in-IP), simplified route-optimisation model, TcpLite, `aioquic` |
+| Mobility | Own Mobile IPv4 implementation (RFC 5944 subset: HMAC-MD5, IP-in-IP), TcpLite (RFC 6298 timers), `aioquic` |
 | Data and statistics | NumPy, SciPy, pandas, bootstrap confidence intervals |
 | Charts | Matplotlib (analysis), hand-written accessible SVG (dashboard) |
 | Frontend | React 18, Vite 7, plain CSS |
@@ -579,8 +572,8 @@ Created at run time and git-ignored: `.venv/` (Python environment), `frontend/no
 
 ## Known limitations
 
-* All results are simulator-generated or loopback. The emulator is deterministic: fixed link delays, no random loss or jitter in the default scenario, abrupt handoffs.
-* Mobile IP here is educational, not an RFC 5944 implementation. Route optimisation is a simplified model of a Mobile IPv6 feature. TcpLite is a model of TCP. QUIC migration uses the real `aioquic` engine but only works for QUIC applications.
+* All results are simulator-generated or loopback. The default `research` profile is stochastic (seeded, so repeatable): link-layer handoff delay, bursty loss and exponential time between handoffs; the `ideal` profile (`NETSIM_PROFILE=ideal`) is deterministic. Link delays are fixed values.
+* Mobile IP here is a partial RFC 5944 implementation (docs/RFC_5944_CONFORMANCE.md). TcpLite is a model of TCP without congestion control. QUIC migration uses the real `aioquic` engine but only works for QUIC applications.
 * The dashboard has no live metric stream; it polls and shows measurements after a run completes. The comparison metrics do not include jitter. There is no UI for entering an API token.
 * Browser coverage so far is Chrome at one viewport width; dark mode, focus order and other browsers are unchecked.
 * The privileged lab (`tc netem`, kernel tunnels) depends on your kernel and has been validated mainly through command plans and the emulator.

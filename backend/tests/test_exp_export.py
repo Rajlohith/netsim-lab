@@ -200,7 +200,7 @@ class DiscoveredResults(unittest.TestCase):
         fixtures = Path(__file__).resolve().parent / "fixtures" / "baseline_runs"
         with tempfile.TemporaryDirectory() as t:
             res = A.analyze(fixtures, Path(t))
-            self.assertGreaterEqual(res["runs"], 3)
+            self.assertGreaterEqual(res["runs"], 2)
 
 
 class ComparisonLogic(unittest.TestCase):

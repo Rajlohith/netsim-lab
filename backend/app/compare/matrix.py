@@ -17,10 +17,9 @@ def default_specs(base: ExperimentSpec | None = None) -> list:
     mk = lambda approach, **kw: replace(b, approach=approach, scenario_id="", **kw)
     return [
         mk("tcp-reconnect", variant="notify"),
-        mk("tcp-reconnect", variant="stall-timeout", tcp_detect="timeout"),
+        mk("tcp-reconnect", variant="r1-notice", tcp_detect="r1"),
         mk("mip-basic"),
         mk("mip-mbb"),
-        mk("ro-model"),
         mk("quic-migration"),
     ]
 
@@ -30,9 +29,9 @@ def probe_specs(base: ExperimentSpec | None = None) -> list:
     b = base or ExperimentSpec("tcp-reconnect")
     mk = lambda approach, **kw: replace(b, approach=approach, scenario_id="", **kw)
     return [mk("tcp-reconnect", handoff_mode="mbb", variant="mbb"), mk("mip-basic", handoff_mode="mbb", variant="mbb"),
-            mk("ro-model", handoff_mode="mbb", variant="mbb"), mk("quic-migration", handoff_mode="mbb", variant="mbb"),
-            mk("mip-basic", environment="loopback"), mk("mip-mbb", environment="loopback"), mk("ro-model", environment="loopback"),
-            mk("quic-migration", environment="loopback"), mk("ro-model", environment="live"),
+            mk("quic-migration", handoff_mode="mbb", variant="mbb"),
+            mk("mip-basic", environment="loopback"), mk("mip-mbb", environment="loopback"),
+            mk("quic-migration", environment="loopback"),
             mk("tcp-reconnect", environment="live"), mk("quic-migration", environment="live")]
 
 

@@ -72,7 +72,7 @@ class HandshakeAndData(unittest.TestCase):
         c.send(b"ping")
         sim.run_until(sim.clock.mono + int(0.3e9))
         self.assertAlmostEqual(c.srtt, 0.020, places=6)
-        self.assertEqual(c.rto, sa.min_rto)                           # srtt + 4*rttvar = 0.06 < 0.2 minimum
+        self.assertEqual(c.rto, sa.min_rto)                           # srtt + 4*rttvar = 0.06 < 1 s minimum (RFC 6298 2.4)
 
     def test_unknown_listener_gets_reset(self):
         sim, a, b, link, sa, sb = pair()
@@ -126,20 +126,20 @@ class LossRecovery(unittest.TestCase):
     def test_retransmission_schedule_is_exponential_from_the_estimated_rto(self):
         sim, a, b, link, sa, sb = pair()
         c, s, got_s, _ = connect(sim, sa, sb)
-        c.send(b"warm")                                                 # RTT sample -> rto = 0.2 s
-        sim.run_until(sim.clock.mono + int(0.3e9))
+        c.send(b"warm")                                                 # RTT sample; srtt + 4 rttvar < 1 s -> rto = min_rto = 1 s (RFC 6298 2.4)
+        sim.run_until(sim.clock.mono + int(1.3e9))
         link.up = False
         t = sim.clock.mono
         c.send(b"lost-at-first")
         at = lambda s: sim.run_until(t + int(s * 1e9)) or sa.stats["retransmissions"]
-        self.assertEqual(at(0.19), 0)
-        self.assertEqual(at(0.21), 1)                                   # +0.2
-        self.assertEqual(at(0.59), 1)
-        self.assertEqual(at(0.61), 2)                                   # +0.4
-        self.assertEqual(at(1.39), 2)
-        self.assertEqual(at(1.41), 3)                                   # +0.8
+        self.assertEqual(at(0.99), 0)
+        self.assertEqual(at(1.01), 1)                                   # +1
+        self.assertEqual(at(2.99), 1)
+        self.assertEqual(at(3.01), 2)                                   # +2
+        self.assertEqual(at(6.99), 2)
+        self.assertEqual(at(7.01), 3)                                   # +4
         link.up = True
-        sim.run_until(t + int(3.5e9))                                   # next retry (1.6 s later) gets through
+        sim.run_until(t + int(16e9))                                    # next retry (8 s later, at t+15) gets through
         self.assertEqual(bytes(got_s), b"warmlost-at-first")
         self.assertEqual(len(c.unacked), 0)
 
@@ -176,15 +176,15 @@ class LossRecovery(unittest.TestCase):
         self.assertEqual(c.state, "ESTABLISHED")
         self.assertGreaterEqual(sa.stats["retransmissions"], 1)
 
-    def test_syn_gives_up_after_the_retry_limit(self):
+    def test_syn_gives_up_after_r2(self):
         sim, a, b, link, sa, sb = pair()
         link.up = False
         c = sa.connect("10.0.0.1", "10.0.0.2", 80)
         closed, t0 = [], sim.clock.mono
         c.on_closed = lambda r: closed.append((r, (sim.clock.mono - t0) / 1e9))
-        sim.run_until(t0 + int(40e9))
+        sim.run_until(t0 + int(200e9))
         self.assertEqual(closed[0][0], "timeout")
-        self.assertAlmostEqual(closed[0][1], 31.0, delta=0.01)             # 1+2+4+8+8+8 s
+        self.assertAlmostEqual(closed[0][1], 183.0, delta=0.01)            # fires at 1,3,7,15,31,63,123,183 s; first >= R2 = 180 s
 
     def test_established_connection_times_out_when_the_path_never_returns(self):
         sim, a, b, link, sa, sb = pair()
@@ -195,9 +195,9 @@ class LossRecovery(unittest.TestCase):
         closed, t0 = [], sim.clock.mono
         c.on_closed = lambda r: closed.append((r, (sim.clock.mono - t0) / 1e9))
         c.send(b"never delivered")
-        sim.run_until(t0 + int(30e9))
+        sim.run_until(t0 + int(130e9))
         self.assertEqual(closed[0][0], "timeout")
-        self.assertAlmostEqual(closed[0][1], 20.6, delta=0.01)            # 0.2+0.4+0.8+1.6+3.2+6.4+8.0 s
+        self.assertAlmostEqual(closed[0][1], 123.0, delta=0.01)           # fires at 1,3,7,15,31,63,123 s; first >= R2 = 100 s
 
 
 class AddressChange(unittest.TestCase):

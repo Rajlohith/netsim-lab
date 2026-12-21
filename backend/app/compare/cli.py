@@ -26,7 +26,7 @@ def main(argv=None) -> int:
     r.add_argument("--out-dir", type=Path, default=Path("data/results"))
     r.add_argument("--run-id", default="run-1")
     r.add_argument("--duration", type=float, default=10.0)
-    r.add_argument("--tcp-detect", default="event", choices=("event", "timeout"))
+    r.add_argument("--tcp-detect", default="event", choices=("event", "r1"))
     r.add_argument("--hold-ms", type=float, default=100.0, help="make-before-break old-link hold")
     r.add_argument("--variant", default="")
     r.add_argument("--seed", type=int, default=0, help="seed of the random streams (loss) and recorded with the run")

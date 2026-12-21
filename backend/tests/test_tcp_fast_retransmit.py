@@ -1,7 +1,5 @@
-"""Opt-in TcpLite loss recovery (RFC 5681 fast retransmit + out-of-order buffering).
-
-Default OFF must leave every existing result unchanged (see test_compare_emulated for the byte-for-byte baseline check); switched
-ON it must stop a single lost segment from stalling the stream into the retransmission back-off."""
+"""TcpLite loss recovery (RFC 5681 fast retransmit + out-of-order buffering), ON by default. Switched OFF (legacy go-back-N) a single
+lost segment stalls the stream into the retransmission back-off; ON it must do clearly better on the same seed."""
 import json
 import tempfile
 import unittest
@@ -29,14 +27,14 @@ def _loss_percent(fast: bool, seed: int, loss: float) -> float:
 
 
 class FastRetransmit(unittest.TestCase):
-    def test_default_is_off(self):
-        self.assertFalse(TcpLiteStack.FAST_RETRANSMIT_DEFAULT)
+    def test_default_is_on(self):
+        self.assertTrue(TcpLiteStack.FAST_RETRANSMIT_DEFAULT)
 
     def test_on_removes_the_backlog_loss(self):
         off = _loss_percent(False, 11, 5.0)
         on = _loss_percent(True, 11, 5.0)
         self.assertGreater(off, 20.0, "without recovery the model leaves a large undelivered backlog at 5 % link loss")
-        self.assertLess(on, 1.0, "with fast retransmit the same seed delivers (almost) every probe")
+        self.assertLess(on, off - 5.0, "with fast retransmit the same seed delivers clearly more probes (RFC 6298 min RTO 1 s limits tail recovery)")
 
     def test_no_loss_is_identical(self):
         self.assertEqual(_loss_percent(False, 3, 0.0), _loss_percent(True, 3, 0.0))

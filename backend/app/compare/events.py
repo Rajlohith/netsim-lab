@@ -60,9 +60,8 @@ MIP_REQUEST_BYTES, MIP_REPLY_BYTES = 62, 58
 _SIZE = re.compile(r"(\d+)B")
 
 
-def from_mip_events(mip_rows: list, approach: str, recovery: str = "registration"):
-    """Map mip_events rows to common rows. recovery='registration' (basic MIP / MBB): first accepted
-    registration reply after a link change; recovery='ro' (route optimisation): first RO binding active."""
+def from_mip_events(mip_rows: list, approach: str):
+    """Map mip_events rows to common rows. Recovery = first accepted registration reply after a link change."""
     out, armed, seq = [], False, 0
 
     def add(r, kind, nbytes=0, detail=None):
@@ -83,22 +82,13 @@ def from_mip_events(mip_rows: list, approach: str, recovery: str = "registration
                 add(r, "signal_tx", MIP_REQUEST_BYTES, "registration request")
             elif k == "reg_reply_received":
                 add(r, "signal_rx", MIP_REPLY_BYTES, "registration reply")
-                if recovery == "registration" and armed and r["code"] in (0, 1) and (r["lifetime_s"] or 0) > 0:
+                if armed and r["code"] in (0, 1) and (r["lifetime_s"] or 0) > 0:
                     armed = False
                     add(r, "recovered", 0, "registration accepted; home agent now tunnels to the new care-of address")
             elif k == "reg_retransmit":
                 add(r, "retransmit")
-            elif k in ("reg_failed", "reg_timeout", "ro_failed"):
+            elif k in ("reg_failed", "reg_timeout"):
                 add(r, "failure")
-            elif k == "ro_signal_sent":
-                m = _SIZE.search(r["detail"])
-                add(r, "signal_tx", int(m.group(1)) if m else 0)
-            elif k == "ro_signal_received":
-                m = _SIZE.search(r["detail"])
-                add(r, "signal_rx", int(m.group(1)) if m else 0)
-            elif k == "ro_binding_active" and recovery == "ro" and armed:
-                armed = False
-                add(r, "recovered", 0, "route-optimisation binding active at the correspondent")
         elif node == "ha" and k == "auth_failure":
             add(r, "failure")
     return out

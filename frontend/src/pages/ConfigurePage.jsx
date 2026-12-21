@@ -4,7 +4,7 @@ import { useAsync } from "../hooks/useAsync.js";
 import { Async, ErrorState, EmptyState } from "../components/StateViews.jsx";
 import { ConfirmButton, KeyValueTable, PageHeader } from "../components/Common.jsx";
 import { StatusBadge } from "../components/Badges.jsx";
-import { CONDITION_KEYS, CONDITION_RANGES, formToRequest, initialForm, runnableEnvironments } from "../lib/validation.js";
+import { CONDITION_CHOICES, CONDITION_KEYS, CONDITION_RANGES, formToRequest, initialForm, runnableEnvironments } from "../lib/validation.js";
 import { checkWithServer, newIdempotencyKey, stopExperiment, submitExperiment } from "../lib/experimentActions.js";
 import { approachName, fmtTimestamp, shortId } from "../lib/format.js";
 import { hrefFor, navigate } from "../lib/router.js";
@@ -51,7 +51,7 @@ export function ConfigureView({ approaches, scenarios, capabilities, form, setFo
           </Field>
           <div className="row">
             <Field id="duration_s" label="Duration (s)" error={errors.duration_s} hint={`> 0, ≤ ${lim.max_duration_s}`}><input id="duration_s" inputMode="decimal" value={form.duration_s} onChange={set("duration_s")} aria-invalid={!!errors.duration_s} /></Field>
-            {form.approach === "tcp-reconnect" ? <Field id="tcp_detect" label="TCP loss detection"><select id="tcp_detect" value={form.tcp_detect} onChange={set("tcp_detect")}><option value="event">on network-change event</option><option value="timeout">on timeout</option></select></Field> : null}
+            {form.approach === "tcp-reconnect" ? <Field id="tcp_detect" label="TCP loss detection"><select id="tcp_detect" value={form.tcp_detect} onChange={set("tcp_detect")}><option value="event">on network-change event</option><option value="r1">on TCP retransmission notice (R1)</option></select></Field> : null}
           </div>
           {scenario ? <p className="muted">Handoff schedule (fixed by the scenario): {scenario.parameters.moves.map((m) => `→ ${m.interface} at ${m.at_s} s`).join(", ")}.</p> : null}
           {errors.handoff_mode && !(approach && approach.supports_make_before_break) ? <small role="alert" className="field-error">{errors.handoff_mode}</small> : null}
@@ -68,15 +68,21 @@ export function ConfigureView({ approaches, scenarios, capabilities, form, setFo
             <Field id="payload" label="Payload (bytes)" error={errors.payload} hint={`${lim.payload_bytes[0]}–${lim.payload_bytes[1]}`}><input id="payload" inputMode="numeric" value={form.payload} onChange={set("payload")} aria-invalid={!!errors.payload} /></Field>
             <Field id="seed" label="Seed" error={errors.seed} hint="Same seed, same result"><input id="seed" inputMode="numeric" value={form.seed} onChange={set("seed")} aria-invalid={!!errors.seed} /></Field>
           </div>
-          <hp>Network condition overrides</hp>
-          <p className="muted">Leave a field blank to use the scenario's value.</p>
+          <h4>Network condition overrides</h4>
+          <p className="muted">Leave a field blank to use the scenario's value. By default every run uses the research profile: a measured 802.11 link-layer handoff delay (Mishra et al., ACM SIGCOMM CCR 2003) and bursty Wi-Fi loss with exponential burst lengths (Gilbert 1960; Elliott 1963; Nielsen et al. 2019). Sources and limits: docs/RESEARCH_BASIS.md.</p>
+          <div className="row">
+            {CONDITION_CHOICES.map(([k, label, opts]) => (
+              <Field key={k} id={`cond-${k}`} label={label} error={errors[`conditions.${k}`]}>
+                <select id={`cond-${k}`} value={form.conditions[k]} onChange={setCond(k)}>{opts.map(([v, text]) => <option key={v} value={v}>{text}</option>)}</select>
+              </Field>))}
+          </div>
           <div className="row">
             {CONDITION_KEYS.map((k) => (
               <Field key={k} id={`cond-${k}`} label={CONDITION_RANGES[k].label} error={errors[`conditions.${k}`]} hint={scenario ? `scenario: ${scenario.parameters.conditions[k]}` : null}>
                 <input id={`cond-${k}`} inputMode="decimal" value={form.conditions[k]} onChange={setCond(k)} placeholder={scenario ? String(scenario.parameters.conditions[k]) : ""} aria-invalid={!!errors[`conditions.${k}`]} />
               </Field>))}
           </div>
-          <hp>Label</hp>
+          <h4>Label</h4>
           <Field id="label" label="Label (optional)" error={errors.label}><input id="label" value={form.label} maxLength={200} onChange={set("label")} /></Field>
         </details>
 

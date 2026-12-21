@@ -6,11 +6,14 @@ runs on top of it (apps.py) is separately validated over REAL kernel TCP sockets
 
 Real TCP wire layout (20-byte header, pseudo-header checksum) so per-packet overhead is realistic.
 Modelled:   3-way handshake with SYN/SYN-ACK retransmission, byte sequence numbers, cumulative ACKs, in-order delivery,
-            retransmission timeout per RFC 6298 (SRTT/RTTVAR, Karn's rule, exponential back-off) with Linux-like
-            min RTO 200 ms and a configurable retry limit, RST for unknown connections, abort.
-NOT modelled: congestion control, flow control/window scaling, SACK, fast retransmit, delayed ACK, Nagle, FIN
-            handshake / TIME_WAIT, keepalives, PMTU discovery, out-of-order buffering (go-back-N via RTO).
-Defaults are chosen for a small low-rate workload; they are parameters, not claims about any OS.
+            retransmission timeout per RFC 6298 (initial RTO 1 s, min RTO 1 s, max 60 s, alpha 1/8, beta 1/4, K 4, Karn's rule,
+            doubling back-off, RTO 3 s after a SYN timeout), give-up thresholds from RFC 1122 4.2.3.5 (R2 = 100 s for data,
+            180 s for SYN), fast retransmit after 3 duplicate ACKs (RFC 5681), RST for unknown connections, abort.
+NOT modelled: congestion control (RFC 5681 slow start / congestion avoidance), flow control/window scaling, SACK, delayed ACK,
+            Nagle, FIN handshake / TIME_WAIT, keepalives, PMTU discovery. Clock granularity G of RFC 6298 is taken as 0 (virtual time).
+Every timer default is an RFC value; none is tuned.
+
+References: RFC 6298 (retransmission timer); Karn & Partridge, ACM TOCS 9(4), 1991 (RTT sampling and back-off); Jacobson & Karels, SIGCOMM 1988 (RTT variance, back-off). Timer constants and give-up thresholds follow RFC 6298 and RFC 1122 4.2.3.5 (values verified, see docs/TRACEABILITY.md).
 """
 from __future__ import annotations
 
@@ -56,7 +59,9 @@ class TcpConn:
         self.rto = stack.initial_rto
         self.retries, self._gen, self._timer_on = 0, 0, False
         self.on_connected = self.on_data = self.on_closed = None
+        self.on_r1 = None                          # called once when the same data segment has been retransmitted 3 times (RFC 1122 R1)
         self.opened_ns = None
+        self.created_ns = stack.sim.clock.mono
         self.ooo = {}                              # out-of-order segments (seq -> data); only used with fast_retransmit
         self.dupacks = 0
         self.stats = {"retransmissions": 0, "fast_retransmits": 0}
@@ -94,9 +99,13 @@ class TcpConn:
         if g != self._gen or self.state in ("CLOSED",):
             return
         self._timer_on = False
-        limit = self.stack.syn_retries if self.state in ("SYN_SENT", "SYN_RCVD") else self.stack.max_retries
+        # RFC 1122 4.2.3.5: give up when the SAME segment has been unacknowledged for R2 (data: at least 100 s; SYN: at least 3 min)
+        syn = self.state in ("SYN_SENT", "SYN_RCVD")
+        started = self.created_ns if syn else (self.unacked[0][2] if self.unacked else self.created_ns)
         self.retries += 1
-        if self.retries > limit:
+        if not syn and self.retries == 3 and self.on_r1:
+            self.on_r1(self)                       # RFC 1122 4.2.3.5: TCP SHOULD inform the application when R1 (>= 3 retransmissions) is reached
+        if (self.stack.sim.clock.mono - started) / 1e9 >= (self.stack.syn_r2_s if syn else self.stack.r2_s):
             return self._close("timeout")
         self.rto = min(self.rto * 2, self.stack.max_rto)
         self.stack.stats["retransmissions"] += 1
@@ -105,10 +114,14 @@ class TcpConn:
             self._tx(self.iss, SYN, kind="syn")
         elif self.state == "SYN_RCVD":
             self._tx(self.iss, SYN | ACK)
+        elif self.unacked and self.stack.fast_retransmit:
+            # RFC 6298 (5.4): retransmit the earliest unacknowledged segment only. The receiver buffers out-of-order data in this mode
+            head = self.unacked[0]
+            head[3] = True
+            self._tx(head[0], ACK | PSH, head[1])
         elif self.unacked:
-            # go-back-N, as documented in the module docstring: the receiver does not buffer out-of-order data, so every
-            # outstanding segment must be resent. (retransmitting only the head segment is harmless on loss-free paths,
-            # but with random loss each queued segment then needed its own backed-off timeout and delivery collapsed.)
+            # legacy go-back-N (only with fast_retransmit=False): the receiver does not buffer out-of-order data, so every
+            # outstanding segment must be resent
             for seg in self.unacked:
                 seg[3] = True
                 self._tx(seg[0], ACK | PSH, seg[1])
@@ -187,8 +200,11 @@ class TcpConn:
 
     def _establish(self):
         self._disarm()
+        syn_timed_out = self.retries > 0
         self.state, self.retries, self.opened_ns = "ESTABLISHED", 0, self.stack.sim.clock.mono
         self.rto = self.stack.initial_rto if self.srtt is None else self.rto
+        if syn_timed_out and self.rto < 3.0:
+            self.rto = 3.0                                   # RFC 6298 (5.7): after a SYN timeout, RTO is 3 s when data starts
         if self.stack.observer:
             self.stack.observer("conn_opened", self, "")
         if self.on_connected:
@@ -240,14 +256,14 @@ class TcpConn:
 class TcpLiteStack:
     # OPT-IN loss recovery (RFC 5681 fast retransmit + a receiver that buffers out-of-order data). Off by default so every
     # existing result stays byte-identical; the loss-analysis study (app/compare/loss_study.py) switches it on.
-    FAST_RETRANSMIT_DEFAULT = False
+    FAST_RETRANSMIT_DEFAULT = True      # RFC 5681 fast retransmit + receiver buffering of out-of-order data
     DUPACK_THRESHOLD = 3
 
-    def __init__(self, node, sim, *, mss=1400, initial_rto=1.0, min_rto=0.2, max_rto=8.0, max_retries=6,
-                 syn_retries=5, observer=None, seg_observer=None):
+    def __init__(self, node, sim, *, mss=1400, initial_rto=1.0, min_rto=1.0, max_rto=60.0, r2_s=100.0,
+                 syn_r2_s=180.0, observer=None, seg_observer=None):
         self.node, self.sim, self.mss = node, sim, mss
         self.initial_rto, self.min_rto, self.max_rto = initial_rto, min_rto, max_rto
-        self.max_retries, self.syn_retries, self.observer = max_retries, syn_retries, observer
+        self.r2_s, self.syn_r2_s, self.observer = r2_s, syn_r2_s, observer
         self.seg_observer = seg_observer
         self.fast_retransmit = TcpLiteStack.FAST_RETRANSMIT_DEFAULT
         self.conns, self.accept_cb = {}, {}

@@ -37,7 +37,7 @@ class Http(unittest.TestCase):
     def test_catalog_endpoints(self):
         c, _ = client(self, script_launcher(SLEEP))
         a = c.get("/api/approaches").json()["approaches"]
-        self.assertEqual({x["id"] for x in a}, {"tcp-reconnect", "mip-basic", "mip-mbb", "ro-model", "quic-migration"})
+        self.assertEqual({x["id"] for x in a}, {"tcp-reconnect", "mip-basic", "mip-mbb", "quic-migration"})
         self.assertIn("baseline", {s["id"] for s in c.get("/api/scenarios").json()["scenarios"]})
         cap = c.get("/api/capabilities").json()
         self.assertFalse(cap["live_updates"]["websocket"]); self.assertEqual(c.get("/api/status").json()["job_manager_running"], True)

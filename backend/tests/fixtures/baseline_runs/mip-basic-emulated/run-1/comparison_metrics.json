@@ -71,14 +71,14 @@
   "model": {
     "handoff_mode": "bbm",
     "old_link_hold_ms": null,
-    "protocol": "educational Mobile IPv4-style protocol (app.mobileip), NOT RFC 5944 compliant"
+    "protocol": "Mobile IPv4 home agent / mobile node subset of RFC 5944 (app.mobileip); see docs/RFC_5944_CONFORMANCE.md"
   },
   "provenance": {
     "analytic_values": [],
     "clock": "simulated virtual time (deterministic, no real delays)",
     "data_origin": "simulated",
     "network": "app.mobileip.simnet discrete-event emulator (no queues, bandwidth or kernel stack)",
-    "protocol_engine": "educational Mobile IPv4-style protocol (app.mobileip), NOT RFC 5944 compliant",
+    "protocol_engine": "Mobile IPv4 home agent / mobile node subset of RFC 5944 (app.mobileip); see docs/RFC_5944_CONFORMANCE.md",
     "timing_comparable_with_other_environments": true
   },
   "reordered_packets": 0,

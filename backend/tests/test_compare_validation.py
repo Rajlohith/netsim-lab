@@ -63,7 +63,7 @@ class TunnelMtu(unittest.TestCase):
 
     def test_boundary_is_exact(self):
         self.assertEqual(MAX_TUNNEL_PAYLOAD, 1452)
-        for a in ("mip-basic", "mip-mbb", "ro-model"):
+        for a in ("mip-basic", "mip-mbb"):
             self.assertEqual(check(ExperimentSpec(a, payload=1452))[0], "ok", a)
             st, why = check(ExperimentSpec(a, payload=1453))
             self.assertEqual(st, "unsupported", a)

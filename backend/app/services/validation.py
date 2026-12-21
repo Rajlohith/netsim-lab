@@ -11,6 +11,8 @@ Input: the plain dict a client sent. Output: (issues, resolved). `resolved` is N
 Issues are {field, code, message}; warnings (non-fatal, e.g. a Home-Agent-only setting on an approach without a Home Agent) likewise."""
 from __future__ import annotations
 
+import os
+
 import hashlib
 import json
 import math
@@ -25,7 +27,10 @@ from .settings import ServiceSettings
 
 ALLOWED_FIELDS = ("approach", "scenario", "environment", "handoff_mode", "duration_s", "rate_pps", "payload", "seed", "initial_iface", "moves",
                   "tcp_detect", "old_link_hold_ms", "detect_delay_ms", "conditions", "label")
-CONDITION_FIELDS = ("latency_scale", "loss_percent", "ha_distance_ms", "registration_loss_percent", "ha_processing_ms")
+NUM_CONDITION_FIELDS = ("latency_scale", "loss_percent", "ha_distance_ms", "registration_loss_percent", "ha_processing_ms",
+                        "ge_mean_bad_ms", "l2_handoff_mean_ms")
+STR_CONDITION_FIELDS = ("loss_model", "l2_handoff")
+CONDITION_FIELDS = NUM_CONDITION_FIELDS + STR_CONDITION_FIELDS
 _IFACE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
 DEFAULT_SCENARIO = "baseline"
 SPEC_FIELD_NAMES = {"duration_s", "rate_pps", "payload", "detect_delay_ms", "probe_start_s", "old_link_hold_ms", "tcp_detect",
@@ -109,8 +114,8 @@ def validate_request(raw, settings: ServiceSettings, catalog: Catalog):
     if not isinstance(handoff_mode, str) or handoff_mode not in HANDOFF_MODES:
         add("handoff_mode", "invalid_choice", f"handoff_mode must be one of {list(HANDOFF_MODES)}, got {handoff_mode!r}")
     tcp_detect = raw.get("tcp_detect", base.tcp_detect)
-    if tcp_detect not in ("event", "timeout"):
-        add("tcp_detect", "invalid_choice", f"tcp_detect must be 'event' or 'timeout', got {tcp_detect!r}")
+    if tcp_detect not in ("event", "r1"):
+        add("tcp_detect", "invalid_choice", f"tcp_detect must be 'event' or 'r1', got {tcp_detect!r}")
 
     preset = (catalog.scenario(scenario) or {}).get("parameters", {}) if isinstance(scenario, str) else {}
 
@@ -171,7 +176,12 @@ def validate_request(raw, settings: ServiceSettings, catalog: Catalog):
                 add(f"conditions.{k}", "unknown_field", f"{k!r} is not a supported condition; supported: {list(CONDITION_FIELDS)}")
             for k in CONDITION_FIELDS:
                 if k in c:
-                    if not _is_num(c[k]):
+                    if k in STR_CONDITION_FIELDS:
+                        if not isinstance(c[k], str):
+                            add(f"conditions.{k}", "invalid_type", f"{k} must be text, got {c[k]!r}")
+                        else:
+                            cond[k] = c[k]
+                    elif not _is_num(c[k]):
                         add(f"conditions.{k}", "invalid_type", f"{k} must be a number, got {c[k]!r}")
                     else:
                         cond[k] = c[k]
@@ -189,7 +199,10 @@ def validate_request(raw, settings: ServiceSettings, catalog: Catalog):
         return issues, None
 
     # ---- build the spec, then let the EXISTING runner decide support/availability/sanity -----------------------------------
-    conditions = NetworkConditions(seed=seed, **cond)
+    # default = research profile (cited parameters, netem/research.py); NETSIM_PROFILE=ideal gives the impairment-free legacy one.
+    # A scenario or request that names a condition overrides the profile's value for that condition only.
+    conditions = (NetworkConditions(seed=seed, **cond) if os.environ.get("NETSIM_PROFILE") == "ideal"
+                  else NetworkConditions.research(seed, **cond))
     cond_bad = conditions.validate(None)
     if cond_bad:
         return [Issue(_field_of(cond_bad), "invalid_parameter", cond_bad)], None

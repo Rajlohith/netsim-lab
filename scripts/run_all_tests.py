@@ -85,7 +85,7 @@ def environment() -> dict:
     return {"python": platform.python_version(), "platform": platform.platform(), "uid": os.geteuid(), "git_commit": git,
             "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ"),
             "tools": {t: bool(shutil.which(t)) for t in ("ip", "tc", "ping", "sudo", "setpriv", "nsenter", "unshare", "node", "npm")},
-            "packages": {m: bool(u.find_spec(m)) for m in ("aioquic", "cryptography", "fastapi", "uvicorn", "pydantic", "pydantic_settings", "httpx", "pytest", "yaml", "numpy", "pandas", "sklearn", "matplotlib")},
+            "packages": {m: bool(u.find_spec(m)) for m in ("aioquic", "cryptography", "fastapi", "uvicorn", "pydantic", "pydantic_settings", "httpx", "pytest", "yaml", "numpy", "pandas", "scipy", "matplotlib")},
             "raw_sockets": raw, "unprivileged_netns": netns}
 
 

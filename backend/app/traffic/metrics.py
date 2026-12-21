@@ -10,6 +10,8 @@ Definitions (also in docs/TRAFFIC_MEASUREMENT.md):
                kernel boot (same boot_id); otherwise null.
  jitter        RFC 3550 interarrival jitter on transit-time differences (clock offset cancels).
  throughput    bytes / time span; for fixed-rate probes this is offered/delivered load, not capacity.
+
+References: RFC 3550 s.6.4.1 (interarrival jitter). Loss, gap, RTT and OWD definitions are the project's own. See docs/TRACEABILITY.md.
 """
 from __future__ import annotations
 

@@ -47,7 +47,6 @@ netsim-lab/
 │   │   ├── loopback.py              same app logic over REAL kernel TCP (validation)
 │   │   ├── quic_sim.py              aioquic in virtual time (needs aioquic; unverified here)
 │   │   ├── events.py normalize.py matrix.py cli.py   common events -> comparison_metrics.json -> matrix
-│   ├── mobileip/ro.py ro_sim.py     simplified route-optimisation model (+ MBB in mobility_sim.py / demo.py)
 │   └── tests/                       unit tests (fake host), real-kernel lab (kernel_lab.py netlink executor), gated live tests, stubs/
 ├── config/topology.yaml, scenarios/ lab definition + handoff scenarios (repeatable)
 ├── schemas/                         JSON schemas: raw run files, metrics, CSV columns, OpenAPI document

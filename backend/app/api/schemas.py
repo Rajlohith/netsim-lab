@@ -26,6 +26,10 @@ class ConditionsIn(_In):
     ha_distance_ms: Optional[Num] = Field(None, description="extra one-way delay on every link that touches the Home Agent; [0, 5000]")
     registration_loss_percent: Optional[Num] = Field(None, description="extra loss of Mobile IP registration messages only; [0, 100)")
     ha_processing_ms: Optional[Num] = Field(None, description="Home Agent registration processing time; [0, 5000]")
+    loss_model: Optional[StrictStr] = Field(None, description="'gilbert-elliott' (bursty, exponential sojourns; default profile) or 'bernoulli'")
+    ge_mean_bad_ms: Optional[Num] = Field(None, description="mean loss-burst duration of the Gilbert-Elliott channel, ms")
+    l2_handoff: Optional[StrictStr] = Field(None, description="link-layer handoff delay model: none | mishra2003-cisco340 | exponential | fixed")
+    l2_handoff_mean_ms: Optional[Num] = Field(None, description="mean (exponential) or value (fixed) of the link-layer handoff delay, ms")
 
 
 class ExperimentRequest(_In):
@@ -43,7 +47,7 @@ class ExperimentRequest(_In):
     seed: Optional[StrictInt] = Field(None, description="seed of the random streams; the same configuration and seed reproduce the same result")
     initial_iface: Optional[StrictStr] = None
     moves: Optional[List[MoveIn]] = None
-    tcp_detect: Optional[StrictStr] = Field(None, description="tcp-reconnect only: 'event' or 'timeout'")
+    tcp_detect: Optional[StrictStr] = Field(None, description="tcp-reconnect only: 'event' (network-change notification) or 'r1' (TCP reports 3 retransmissions, RFC 1122)")
     old_link_hold_ms: Optional[Num] = None
     detect_delay_ms: Optional[Num] = None
     conditions: Optional[ConditionsIn] = None

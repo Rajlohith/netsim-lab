@@ -27,6 +27,7 @@ import signal
 import threading
 import time
 import traceback
+import os
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -43,7 +44,18 @@ HA_FACTORS = ("ha_distance_ms", "registration_loss_percent", "ha_processing_ms")
 MBB_FACTORS = ("old_link_hold_ms",)
 FACTORS = ("latency_scale", "loss_percent", "ha_distance_ms", "detect_delay_ms", "dwell_s", "registration_loss_percent",
            "ha_processing_ms", "old_link_hold_ms")
-DEFAULT_SCHEDULE = {"first_move_s": [3.5, 4.5], "dwell_s": 3.0, "dwell_jitter_s": 0.25}
+# Research schedule. Time between handoffs: floor 1 s (RFC 5944 section 1.3) + Exp(mean - floor), `dwell_s` is the MEAN (netem.research.
+# exponential_dwell_s). Time to the FIRST handoff: `warmup_s` + Exp(mean): the exponential is memoryless, so the remaining residence
+# time of a node that starts in the middle of a dwell has the same law; `warmup_s` (2 s) is only a measurement warm-up so the
+# initial registration and a steady-state RTT exist before the first move. Draws that would leave less than
+# `margin_s` before the end of the run are redrawn (the distribution is truncated to fit the run; the redraw count is bounded).
+# "legacy" reproduces the old uniform schedule (first move U(first_move_s), fixed dwell +- jitter).
+DEFAULT_SCHEDULE = {"dwell_model": "exponential", "first_move_s": [3.5, 4.5], "dwell_s": 3.0, "dwell_jitter_s": 0.25,
+                    "min_dwell_s": 1.0, "margin_s": 2.0, "warmup_s": 2.0}
+# 2^k full factorial (Czitrom, The American Statistician 53(2), 1999: designed experiments over one-factor-at-a-time). Low level =
+# baseline, high level below; every approach runs every combination, so interactions can be estimated.
+DEFAULT_FACTORIAL = {"latency_scale": 2.0, "loss_percent": 5.0, "dwell_s": 2.0}
+LEGACY_SCHEDULE = {"dwell_model": "legacy", "first_move_s": [3.5, 4.5], "dwell_s": 3.0, "dwell_jitter_s": 0.25}
 
 
 class CampaignError(Exception):
@@ -60,19 +72,40 @@ class CampaignConfig:
     payload: int = 64
     environment: str = "emulated"
     approaches: object = "auto"                       # "auto" = every registered approach, or a list of ids
-    schedule: dict = field(default_factory=lambda: dict(DEFAULT_SCHEDULE))
+    schedule: dict = field(default_factory=dict)
     baseline: dict = field(default_factory=dict)      # factor -> baseline value (defaults: the ExperimentSpec defaults)
     sweeps: dict = field(default_factory=dict)        # factor -> list of NON-baseline levels
     topology: str | None = None                       # path relative to the project root (default: spec default)
+    design: str = field(default_factory=lambda: "ofat" if os.environ.get("NETSIM_PROFILE") == "ideal" else "factorial")
+    factorial: dict = field(default_factory=dict)     # factor -> HIGH level; the low level is the baseline value (2^k full factorial)
+    profile: str = field(default_factory=lambda: "ideal" if os.environ.get("NETSIM_PROFILE") == "ideal" else "research")                         # "research" (cited parameters, see netem/research.py) | "ideal" (no impairment, deterministic)
 
     def __post_init__(self):
-        self.schedule = {**DEFAULT_SCHEDULE, **(self.schedule or {})}
+        user = dict(self.schedule or {})
+        # a schedule written for the old uniform model (it names first_move_s or dwell_jitter_s) keeps meaning exactly that
+        legacy_asked = "dwell_model" not in user and bool({"first_move_s", "dwell_jitter_s"} & set(user))
+        base = LEGACY_SCHEDULE if (legacy_asked or (os.environ.get("NETSIM_PROFILE") == "ideal" and user.get("dwell_model") != "exponential")) else DEFAULT_SCHEDULE
+        self.schedule = {**base, **user}
+        if self.design == "factorial" and not self.factorial:
+            self.factorial = dict(DEFAULT_FACTORIAL)
 
     def validate(self):
         if not isinstance(self.replicates, int) or self.replicates < 1:
             raise CampaignError(f"replicates must be an integer >= 1, got {self.replicates!r}")
         if self.environment not in ENVIRONMENTS:
             raise CampaignError(f"unknown environment {self.environment!r}")
+        if self.profile not in ("research", "ideal"):
+            raise CampaignError(f"profile must be 'research' or 'ideal', got {self.profile!r}")
+        if self.design not in ("factorial", "ofat"):
+            raise CampaignError(f"design must be 'factorial' (2^k full factorial, recommended) or 'ofat', got {self.design!r}")
+        if self.design == "factorial":
+            if not (1 <= len(self.factorial) <= 5):
+                raise CampaignError("factorial needs between 1 and 5 factors (2^k conditions)")
+            for f, hi in self.factorial.items():
+                if f not in FACTORS or not isinstance(hi, (int, float)) or isinstance(hi, bool):
+                    raise CampaignError(f"factorial factor {f!r} must be one of {list(FACTORS)} with a numeric high level")
+                if hi == _baseline_value(self, f):
+                    raise CampaignError(f"factorial factor {f!r}: high level equals the baseline value")
         if self.approaches != "auto":
             if not isinstance(self.approaches, list) or not self.approaches:
                 raise CampaignError("approaches must be 'auto' or a non-empty list")
@@ -85,6 +118,19 @@ class CampaignConfig:
         for f, lv in self.sweeps.items():
             if not isinstance(lv, list) or not lv:
                 raise CampaignError(f"sweep {f!r} must be a non-empty list of levels")
+        model = self.schedule.get("dwell_model")
+        if model not in ("exponential", "legacy"):
+            raise CampaignError(f"schedule.dwell_model must be 'exponential' or 'legacy', got {model!r}")
+        if model == "exponential":
+            floor, margin = self.schedule["min_dwell_s"], self.schedule["margin_s"]
+            if floor < 1.0:
+                raise CampaignError("schedule.min_dwell_s must be >= 1 s: RFC 5944 section 1.3 assumes at most one attachment change per second")
+            for m in [self.schedule["dwell_s"]] + list(self.sweeps.get("dwell_s", [])):
+                if not (floor < m):
+                    raise CampaignError(f"mean dwell {m:g}s must exceed the floor min_dwell_s={floor:g}s (shifted exponential)")
+                if 2 * m + margin > self.duration_s:
+                    raise CampaignError(f"mean dwell {m:g}s is too long for a {self.duration_s:g}s run with two handoffs")
+            return
         lo, hi = self.schedule["first_move_s"]
         if not (0 < lo <= hi):
             raise CampaignError("schedule.first_move_s must be [lo, hi] with 0 < lo <= hi")
@@ -96,14 +142,14 @@ class CampaignConfig:
         return {"schema_version": SCHEMA_VERSION, "name": self.name, "base_seed": self.base_seed, "replicates": self.replicates,
                 "duration_s": self.duration_s, "rate_pps": self.rate_pps, "payload": self.payload, "environment": self.environment,
                 "approaches": self.approaches, "schedule": self.schedule, "baseline": self.baseline, "sweeps": self.sweeps,
-                "topology": self.topology}
+                "topology": self.topology, "profile": self.profile, "design": self.design, "factorial": self.factorial}
 
     @classmethod
     def from_json(cls, d: dict) -> "CampaignConfig":
         d = dict(d)
         d.pop("schema_version", None)
         known = {"name", "base_seed", "replicates", "duration_s", "rate_pps", "payload", "environment", "approaches", "schedule",
-                 "baseline", "sweeps", "topology"}
+                 "baseline", "sweeps", "topology", "profile", "design", "factorial"}
         extra = set(d) - known
         if extra:
             raise CampaignError(f"unknown campaign field(s) {sorted(extra)}")
@@ -124,9 +170,10 @@ class CampaignConfig:
 @dataclass
 class Condition:
     cid: str
-    factor: str            # "baseline" or the swept factor
-    level: object
+    factor: str            # "baseline", the swept factor (ofat) or "factorial"
+    level: object          # ofat: the level; factorial: "factor=high factor=high" naming the factors at their HIGH level
     index: int
+    combo: tuple = ()      # factorial: ((factor, high level), ...) for the factors at HIGH; all others at the baseline value
 
 
 @dataclass
@@ -185,8 +232,24 @@ def _count(it):
 
 
 # ---- design ---------------------------------------------------------------------------------------------------------------
+def _baseline_value(cfg, factor):
+    if factor in cfg.baseline:
+        return cfg.baseline[factor]
+    return {"latency_scale": 1.0, "loss_percent": 0.5066 if cfg.profile == "research" else 0.0, "ha_distance_ms": 0.0, "detect_delay_ms": 0.0,
+            "dwell_s": cfg.schedule.get("dwell_s"), "registration_loss_percent": 0.0, "ha_processing_ms": 1.0, "old_link_hold_ms": 100.0}.get(factor)
+
+
 def build_conditions(cfg: CampaignConfig) -> list:
     conds = [Condition("baseline", "baseline", None, 0)]
+    if cfg.design == "factorial":
+        import itertools
+        names = list(cfg.factorial)
+        for r in range(1, len(names) + 1):
+            for sub in itertools.combinations(names, r):
+                combo = tuple((f, cfg.factorial[f]) for f in sub)
+                cid = "fx-" + "-".join(f"{f.replace('_', '')}{hi:g}" for f, hi in combo)
+                conds.append(Condition(cid, "factorial", " ".join(f"{f}={hi:g}" for f, hi in combo), len(conds), combo))
+        return conds
     for f in FACTORS:
         for lv in cfg.sweeps.get(f, []):
             conds.append(Condition(f"{f.replace('_', '-')}-{lv:g}" if isinstance(lv, (int, float)) else f"{f}-{lv}", f, lv, len(conds)))
@@ -203,14 +266,35 @@ def replicate_seeds(base_seed: int, k: int) -> tuple:
     return a, b
 
 
+def _dwell_of(cfg, cond):
+    if cond.factor == "dwell_s":
+        return cond.level
+    if cond.combo and "dwell_s" in dict(cond.combo):
+        return dict(cond.combo)["dwell_s"]
+    return cfg.baseline.get("dwell_s")
+
+
 def draw_schedule(cfg: CampaignConfig, k: int, dwell_s: float | None = None) -> tuple:
-    """Handoff schedule of replicate k: (moves, description). Moves alternate eth-b, eth-a starting from eth-a."""
+    """Handoff schedule of replicate k: (moves, description). Moves alternate eth-b, eth-a starting from eth-a.
+    exponential model: t1 = warmup + Exp(mean), t2 = t1 + floor + Exp(mean - floor), redrawn (bounded) until t2 leaves `margin_s`
+    before the end of the run; the draws come from a per-replicate stream, so they do not depend on the approach or the condition."""
     s = cfg.schedule
     rng = np.random.default_rng(np.random.SeedSequence([cfg.base_seed, k, 2]))
+    mean = s["dwell_s"] if dwell_s is None else dwell_s
+    if s["dwell_model"] == "exponential":
+        from ..netem.research import exponential_dwell_s
+        floor, limit = s["min_dwell_s"], cfg.duration_s - s["margin_s"]
+        for _ in range(1000):
+            t1 = round(s["warmup_s"] + float(rng.exponential(mean)), 3)
+            t2 = round(t1 + exponential_dwell_s(rng, mean, floor), 3)
+            if t2 <= limit:
+                break
+        else:
+            raise CampaignError(f"could not draw two handoffs inside a {cfg.duration_s:g}s run with mean dwell {mean:g}s")
+        return ((t1, "eth-b"), (t2, "eth-a")), {"first_move_s": t1, "second_move_s": t2, "dwell_s": round(t2 - t1, 3)}
     t1 = round(float(rng.uniform(*s["first_move_s"])), 3)
     jit = float(rng.uniform(-s["dwell_jitter_s"], s["dwell_jitter_s"]))
-    dwell = s["dwell_s"] if dwell_s is None else dwell_s
-    t2 = round(t1 + dwell + jit, 3)
+    t2 = round(t1 + mean + jit, 3)
     return ((t1, "eth-b"), (t2, "eth-a")), {"first_move_s": t1, "second_move_s": t2, "dwell_s": round(t2 - t1, 3)}
 
 
@@ -262,21 +346,24 @@ def build_plan(cfg: CampaignConfig) -> Plan:
                 moves = spec.moves
                 runs.append(PlannedRun(f"{scenario_id}/{spec.run_id}", scenario_id, spec.run_id, cond.cid, cond.factor, cond.level,
                                        config_id, approach, variant, k, f"{cond.cid}/{k}", spec,
-                                       draw_schedule(cfg, k, cond.level if cond.factor == "dwell_s" else None)[1]))
+                                       draw_schedule(cfg, k, _dwell_of(cfg, cond))[1]))
     return Plan(cfg, conds, runs, cells)
 
 
 def _make_spec(cfg, base_kw, cond, config_id, approach, variant, overrides, k, scenario_id) -> ExperimentSpec:
     run_seed, cond_seed = replicate_seeds(cfg.base_seed, k)
-    nc = NetworkConditions(seed=cond_seed)
+    nc = NetworkConditions.research(cond_seed) if cfg.profile == "research" else NetworkConditions(seed=cond_seed)
     kw = dict(base_kw)
     kw.update(cfg.baseline and {f: v for f, v in cfg.baseline.items() if f in ("detect_delay_ms", "old_link_hold_ms")})
     for f, v in cfg.baseline.items():
         if f not in ("detect_delay_ms", "old_link_hold_ms", "dwell_s"):
             _apply_factor(None, nc, f, v)
-    if cond.factor != "baseline":
+    if cond.combo:
+        for f, hi in cond.combo:
+            kw.update(_apply_factor(None, nc, f, hi))
+    elif cond.factor != "baseline":
         kw.update(_apply_factor(None, nc, cond.factor, cond.level))
-    moves, _ = draw_schedule(cfg, k, cond.level if cond.factor == "dwell_s" else (cfg.baseline.get("dwell_s")))
+    moves, _ = draw_schedule(cfg, k, _dwell_of(cfg, cond))
     kw.update(overrides)
     return ExperimentSpec(approach=approach, scenario_id=scenario_id, run_id=f"r{k:03d}", moves=moves, seed=run_seed,
                           variant=variant, conditions=nc, **kw)

@@ -5,7 +5,6 @@
     "tcp-reconnect",
     "mip-basic",
     "mip-mbb",
-    "ro-model",
     "quic-migration"
   ],
   "data_origin": "All results are simulator-generated (virtual time) or real kernel TCP over loopback; none is a measurement of a real network.",

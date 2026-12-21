@@ -60,18 +60,19 @@ Check these before presenting:
 
 ## 3. The numbers you should see
 
-Under the **Baseline** scenario, with default settings, any seed (there is no random loss in this scenario, so results are identical every time). Two handoffs happen: `eth-a` to `eth-b` at 4 s and back at 7 s. The dashboard shows the mean of the two handoffs with the maximum underneath.
+The default profile is stochastic and seeded: the same seed reproduces a run exactly, a different seed gives a different but equally valid draw. Two handoffs happen per run; their times come from the exponential time-between-handoffs model, so they differ from run to run.
 
-| Approach | Packet loss | Service gap (mean, max) | Handoff latency (mean, max) | Per handoff latency |
-|---|---|---|---|---|
-| TCP reconnection, on network-change event | 0 % (0 of 950) | 105 ms, 135 ms | 100 ms, 128 ms | 128 / 72 ms |
-| TCP reconnection, on timeout | 0 % (0 of 950) | 585 ms, 615 ms | 580 ms, 608 ms | 608 / 552 ms |
-| Basic Mobile IP | 1.68 % (16 of 950) | 90 ms, 110 ms | 71 ms, 91 ms | 91 / 51 ms |
-| Mobile IP make-before-break | 0 % (0 of 950) | 20 ms, 30 ms | 71 ms, 91 ms | 91 / 51 ms |
-| Route optimisation (model) | 3.26 % (31 of 950) | 165 ms, 214 ms | 151 ms, 199 ms | 199 / 103 ms |
-| QUIC migration | 0 % (0 of 950) | 106 ms, 136 ms | 101 ms, 129 ms | 129 / 73 ms |
+What to expect (reference: 30 seeds, Mobile IP and TCP, research profile; use the dashboard for your own runs):
 
-Under **2 % loss on the access links** (random loss, so use seed 7 to match exactly), the loss column becomes: TCP 0 %, basic Mobile IP 3.37 %, make-before-break 1.89 %, route optimisation 4.95 %, QUIC 0 %. Under **Home agent 100 ms further away** (seed 7): basic Mobile IP 3.16 %, make-before-break 0 %, route optimisation 3.68 %, TCP and QUIC 0 %.
+| Approach | What you should see |
+|---|---|
+| Basic Mobile IP | about 48 lost probes per handoff on average (range roughly 35 to 85), stall about 0.5 s: link-layer scan about 400 ms plus the registration round trip |
+| Mobile IP make-before-break | about 0 to 2 lost probes per handoff in most runs, occasional bursts from channel loss, stall tens of ms |
+| TCP reconnection on notification | 0 % loss (retransmission), stall about 0.5 s |
+| TCP reconnection on R1 notice | 0 % loss, stall of several seconds |
+| QUIC migration | 0 % loss, no new handshake |
+
+These are approximate and depend on seed, duration and settings. If a number differs, trust the dashboard, which reads the saved results, and explain the difference by the settings you used. The `ideal` profile (`NETSIM_PROFILE=ideal`) gives the old deterministic behaviour.
 
 Your numbers may differ if you change duration, rate or payload. If a number differs from this table, trust the dashboard, which reads the backend's saved results, and explain the difference by the settings you changed.
 
@@ -137,10 +138,9 @@ Click **Export results** and download one **CSV · handoffs** and mention JSON a
 Go back to **Configure experiment** and start these, one after another, changing only the approach (and the recovery mode or handoff mode where it appears):
 
 1. TCP reconnection with **On network-change event**
-2. TCP reconnection with **On timeout**
+2. TCP reconnection with **On TCP retransmission notice (R1)**
 3. Mobile IP make-before-break (set **Handoff mode** to make-before-break)
-4. Route optimisation (model)
-5. QUIC migration
+4. QUIC migration
 
 Say while they run: "At most two run at once and the rest wait in the queue. Each is a separate process with limits, so one bad run cannot take down the server." The **Active experiments** list at the bottom of the page shows queued and running jobs.
 
@@ -154,8 +154,8 @@ Say and show:
 
 1. **Comparison table**: "Same conditions, same seed. Look at loss: TCP and QUIC lose nothing because they retransmit. Their cost is delay. Mobile IP loses packets."
 2. Point to **service gap** in the table and the chart **Interruption time and service gap**: "Basic Mobile IP and make-before-break have exactly the same handoff latency because the signalling is identical. But make-before-break's service gap drops from 90 ms to 20 ms, and loss goes to zero. That is the whole point of keeping the old link up briefly."
-3. "TCP on timeout is the slowest, about 580 ms, because the application waits for a stall before reconnecting. With a notification it is about 100 ms. QUIC is about 101 ms with no new handshake."
-4. "Route optimisation is slower at the handoff, about 151 ms, because it adds a return-routability exchange. Its benefit is a more direct path afterwards, so I would not call it better or worse overall."
+3. "TCP with only its own R1 notice is the slowest, because the application waits for three retransmissions (7 s at RTO 1, 2, 4 s). With a network-change notification the stall is the new handshake plus the scan. QUIC needs no new handshake."
+4. "Loss is not constant: each handoff has its own link-layer scan time, drawn from the measured 802.11 distribution, so the lost-packet count varies run to run. That variation is the point of the research profile."
 5. Say clearly: "The dashboard does not pick a winner. Handoff latency is measured to each approach's own recovery point, so it is not a fair ranking. Service gap and packet loss are the comparable pair."
 6. Open **Experimental conditions**. To show the warning feature: tick in one run that used a different duration (start one more run with duration 12 beforehand) and point to the yellow notice listing exactly which settings differ. "If runs are not comparable, the page says why."
 
@@ -220,7 +220,6 @@ Campaign statistics, if asked: "Each cell is repeated with fixed seeds. I report
 - **Make-before-break.** The new link is up before the old one is released, so packets in flight still arrive.
 - **Mobile IP.** The device keeps one permanent home address. A home agent forwards traffic to wherever the device currently is, through a tunnel.
 - **Triangle routing.** Packets to the device go via the home agent, but replies go directly, so the path is a triangle.
-- **Route optimisation.** The correspondent learns the device's current address and sends directly, skipping the home agent.
 - **TCP reconnection.** No mobility protocol. The application notices the broken connection and reconnects.
 - **QUIC migration.** The same QUIC connection continues from a new address after the new path is validated.
 - **Loopback versus simulator.** The simulator runs in virtual time. Loopback uses real operating-system TCP sockets on one machine. Neither is a real wireless network.
@@ -229,11 +228,11 @@ Campaign statistics, if asked: "Each cell is repeated with fixed seeds. I report
 
 **Why does TCP show 0 % loss but a long stall?** TCP retransmits, so lost data is re-sent. The cost appears as delay, not lost packets. That is why loss should be compared only within the same transport and service gap across all.
 
-**Why can't you say which approach is best?** Each has trade-offs. QUIC needs QUIC applications, Mobile IP needs infrastructure (a home agent), make-before-break needs two links, and route optimisation adds signalling. Handoff latency is measured to different recovery points, so it is not a ranking.
+**Why can't you say which approach is best?** Each has trade-offs. QUIC needs QUIC applications, Mobile IP needs infrastructure (a home agent), make-before-break needs two links. Handoff latency is measured to different recovery points, so it is not a ranking.
 
 **Is this real network data?** No. It is simulator-generated data (and real loopback sockets for TCP). The dashboard labels this on every result. A real wireless network would add radio effects the simulator does not model.
 
-**Is your Mobile IP standards compliant?** No. It is an educational model inspired by Mobile IPv4. It uses HMAC-SHA256 instead of keyed MD5 and omits foreign agents, ARP and reverse tunnelling. The route-optimisation approach is a simplified model of Mobile IPv6 route optimisation, not Mobile IPv6.
+**Is your Mobile IP standards compliant?** Partly. It follows RFC 5944 for registration messages (port 434, HMAC-MD5 default authenticator, 1 s doubling retransmission, replay protection) and RFC 2003 for IP-in-IP. It has no foreign agents, agent advertisements, proxy ARP or reverse tunnelling. The clause-by-clause table is in docs/RFC_5944_CONFORMANCE.md.
 
 **How do you know the numbers are right?** The dashboard shows values read from the backend's saved result files. The backend has an extensive test suite that checks metrics against the raw data, and the same seed reproduces identical results.
 
@@ -250,7 +249,7 @@ Campaign statistics, if asked: "Each cell is repeated with fixed seeds. I report
 ## 8. What not to claim
 
 - Do not say results are from a real network.
-- Do not say Mobile IP here is RFC compliant, or that route optimisation is Mobile IPv6.
+- Do not say Mobile IP here is fully RFC compliant: it is a partial RFC 5944 implementation (docs/RFC_5944_CONFORMANCE.md).
 - Do not say one approach is "the best".
 - Do not claim the dashboard shows live metrics. Metrics appear after a run ends.
 - Do not claim campaign statistics appear in the dashboard. They are command-line only.
@@ -278,11 +277,10 @@ Campaign statistics, if asked: "Each cell is repeated with fixed seeds. I report
 
 **Approaches (what to say in one line each):**
 
-- TCP reconnection: the application repairs it, 100 ms with notification, 580 ms on timeout.
-- Basic Mobile IP: the network repairs it, loses 16 probes.
-- Make-before-break: same signalling, but service gap 20 ms and no loss.
-- Route optimisation: extra signalling, 151 ms, more direct path afterwards.
-- QUIC: the connection migrates, about 101 ms, no loss.
+- TCP reconnection: the application repairs it; with a notification the stall is about one RTT plus the new handshake, with only TCP's own R1 notice it is several seconds (3 retransmissions at RTO 1, 2, 4 s).
+- Basic Mobile IP: the network repairs it; the blackout is dominated by the link-layer scan (about 400 ms on the measured 802.11b card), so tens of probes are lost, and the number differs from handoff to handoff.
+- Make-before-break: same signalling, but the old link keeps carrying traffic during the scan, so the stall and the loss are small.
+- QUIC: the connection migrates after path validation, no loss.
 
 **Three sentences that show depth:**
 

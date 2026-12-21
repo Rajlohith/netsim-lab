@@ -29,7 +29,7 @@
       },
       "id": "tcp-reconnect",
       "make_before_break_note": "the TCP baseline does not use link overlap (it does not pre-establish the new connection), so an MBB run would just delay link release",
-      "mechanism": "The address change kills the TCP connection. The app detects it (OS notification, or a stall timeout), opens a new connection from the new address and resumes the session with its own sequence numbers (HELLO carries the next needed seq).",
+      "mechanism": "The address change kills the TCP connection. The app detects it (OS notification, or TCP's R1 notice after 3 retransmissions, RFC 1122), opens a new connection from the new address and resumes the session with its own sequence numbers (HELLO carries the next needed seq).",
       "mobility_overhead": "none specific to mobility (the peer sees a new address and a new connection)",
       "name": "TCP reconnection baseline",
       "recovery_point": "first new (non-duplicate) data frame delivered to the mobile node on the NEW connection",
@@ -45,9 +45,9 @@
           }
         },
         {
-          "label": "stall-timeout",
+          "label": "r1-notice",
           "overrides": {
-            "tcp_detect": "timeout"
+            "tcp_detect": "r1"
           }
         }
       ]
@@ -127,45 +127,6 @@
       "scope_limits": "Requires two simultaneously usable links; benefit depends on the hold time (drain) of the old link.",
       "standards_status": "Basic Mobile IP (above) with an overlap period: the new link is up before the old one is released. A testbed extension, not a separate protocol; the live demo uses a single tunnel device so in-flight packets for the old care-of address are not accepted there (the emulator accepts both addresses during the overlap).",
       "supports_make_before_break": true,
-      "uses_home_agent": true,
-      "variants": []
-    },
-    {
-      "environments": {
-        "emulated": {
-          "check": "ok",
-          "check_reason": null,
-          "exposed_via_api": true,
-          "runnable_here": true,
-          "support": "supported",
-          "support_reason": "simplified RO model on the emulated network"
-        },
-        "live": {
-          "check": "not_exposed",
-          "check_reason": "privileged network-namespace operations are never exposed through the API; use the CLI (docs/PRIVILEGED_OPERATIONS.md)",
-          "exposed_via_api": false,
-          "runnable_here": false,
-          "support": "unsupported",
-          "support_reason": "the RO model has no kernel data plane / daemons (emulator only)"
-        },
-        "loopback": {
-          "check": "unsupported",
-          "check_reason": "ro-model in the loopback (real sockets) environment: needs routing and tunnels",
-          "exposed_via_api": true,
-          "runnable_here": false,
-          "support": "unsupported",
-          "support_reason": "needs routing and tunnels"
-        }
-      },
-      "id": "ro-model",
-      "make_before_break_note": "the RO model is only defined for break-before-make in this stage",
-      "mechanism": "Basic Mobile IP registration plus a Return Routability exchange (home + care-of tokens) and an authenticated Binding Update to the correspondent, which then sends directly to the care-of address (IP-in-IP stand-in for the IPv6 routing header).",
-      "mobility_overhead": "20 bytes of IP-in-IP header per packet on the DIRECT path (Mobile IPv6 uses a 24-byte routing header)",
-      "name": "Simplified route-optimisation model",
-      "recovery_point": "Binding Update accepted by the correspondent (route-optimised path active)",
-      "scope_limits": "The correspondent keeps using the old care-of address until the new binding is accepted, so handoff can be slower than via the home agent.",
-      "standards_status": "SIMPLIFIED MODEL inspired by Mobile IPv6 route optimisation (RFC 6275). Route optimisation belongs to Mobile IPv6, not Mobile IPv4. This is NOT Mobile IPv6 and NOT a standards implementation (see app/mobileip/ro.py).",
-      "supports_make_before_break": false,
       "uses_home_agent": true,
       "variants": []
     },

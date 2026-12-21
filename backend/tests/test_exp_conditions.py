@@ -168,7 +168,7 @@ class BackwardsCompatibility(unittest.TestCase):
     """Default conditions must reproduce the recorded baseline runs exactly (these three approaches are unaffected by the TcpLite fix)."""
 
     def test_recorded_baseline_runs_are_reproduced_byte_for_byte(self):
-        cases = {"mip-basic-emulated": ExperimentSpec("mip-basic"), "ro-model-emulated": ExperimentSpec("ro-model"),
+        cases = {"mip-basic-emulated": ExperimentSpec("mip-basic"),
                  "tcp-reconnect-emulated-notify": ExperimentSpec("tcp-reconnect", variant="notify")}
         for scen, spec in cases.items():
             with tempfile.TemporaryDirectory() as d:

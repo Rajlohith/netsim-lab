@@ -14,7 +14,7 @@ EXPECTED = [
     "backend/app/mobileip/home_agent.py", "backend/app/mobileip/mobile_node.py", "backend/app/mobileip/ipip.py",
     "backend/app/mobileip/mobility_sim.py", "backend/app/mobileip/demo.py", "docs/MOBILE_IP.md",
     "backend/app/compare/runner.py", "backend/app/compare/approaches.py", "backend/app/compare/tcplite.py",
-    "backend/app/compare/quic_sim.py", "backend/app/mobileip/ro.py", "config/topology_ro.yaml", "docs/MOBILITY_COMPARISON.md",
+    "backend/app/compare/quic_sim.py", "config/topology_ro.yaml", "docs/MOBILITY_COMPARISON.md",
     "docs/ARCHITECTURE.md", "docs/PRIVILEGED_OPERATIONS.md",
 ]
 
@@ -25,9 +25,11 @@ def test_expected_files_exist():
 
 
 def test_removed_packages_stay_removed():
-    """The handoff-prediction package (app.ml) and the empty app.analysis placeholder were removed on purpose."""
+    """Packages and modules removed on purpose stay removed (empty app.analysis placeholder, prediction code, route optimisation)."""
     assert not (ROOT / "backend/app/ml").exists()
     assert not (ROOT / "backend/app/analysis").exists()
+    for gone in ("compare/ml_handoff.py", "compare/ml_study.py", "mobileip/ro.py", "mobileip/ro_sim.py"):
+        assert not (ROOT / "backend/app" / gone).exists(), gone
 
 
 def test_subprocess_and_sudo_confined_to_runner():

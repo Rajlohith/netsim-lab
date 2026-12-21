@@ -14,7 +14,6 @@ from pathlib import Path
 from ..mobileip.analyze import analyze_mip_run
 from ..mobileip.events import read_events as read_mip_events
 from ..mobileip.mobility_sim import MobilitySim, MobilitySpec
-from ..mobileip.ro_sim import RoSim
 from ..netem.conditions import NetworkConditions, apply_conditions
 from ..traffic.clock import iso_utc, wall_ns
 from . import events as ev
@@ -33,7 +32,7 @@ class ExperimentResult:
     metrics: dict | None = None
 
 
-TUNNELLED = ("mip-basic", "mip-mbb", "ro-model")
+TUNNELLED = ("mip-basic", "mip-mbb")
 MAX_TUNNEL_PAYLOAD = 1500 - 20 - 8 - 20          # link MTU - IPv4 - UDP - IP-in-IP header
 
 
@@ -46,14 +45,16 @@ def validate(spec: ExperimentSpec):
             return f"{name} must be a number in ({lo}, {hi}], got {v!r}"
     if not isinstance(spec.payload, int) or isinstance(spec.payload, bool) or not (36 <= spec.payload <= 1472):
         return f"payload must be an integer in [36, 1472] bytes (36-byte probe header), got {spec.payload!r}"
-    for name in ("detect_delay_ms", "probe_start_s", "old_link_hold_ms", "tcp_detect_timeout_s"):
+    for name in ("detect_delay_ms", "probe_start_s", "old_link_hold_ms"):
         v = getattr(spec, name)
-        if not num(v) or v < 0 or (name == "tcp_detect_timeout_s" and v == 0):
-            return f"{name} must be a non-negative number (timeout > 0), got {v!r}"
+        if not num(v) or v < 0:
+            return f"{name} must be a non-negative number, got {v!r}"
     if spec.probe_start_s >= spec.duration_s:
         return "probe_start_s must be smaller than duration_s"
-    if spec.tcp_detect not in ("event", "timeout"):
-        return f"tcp_detect must be 'event' or 'timeout', got {spec.tcp_detect!r}"
+    if spec.tcp_detect not in ("event", "r1"):
+        return f"tcp_detect must be 'event' or 'r1', got {spec.tcp_detect!r}"
+    if spec.tcp_detect == "r1" and spec.environment != "emulated":
+        return "tcp_detect 'r1' needs the emulated TCP stack (real kernel TCP does not report R1 to this harness)"
     if spec.link_semantics not in ("both-ends", "kernel-veth"):
         return f"link_semantics must be 'both-ends' or 'kernel-veth', got {spec.link_semantics!r}"
     try:
@@ -192,7 +193,7 @@ def condition_applicability(spec: ExperimentSpec) -> dict:
 def _dispatch(spec, out_dir, live):
     env, a = spec.environment, spec.approach
     if env == "emulated":
-        if a in ("mip-basic", "mip-mbb", "ro-model"):
+        if a in ("mip-basic", "mip-mbb"):
             return _run_mip_emulated(spec, out_dir)
         if a == "tcp-reconnect":
             from .transport_lab import TcpLab
@@ -207,37 +208,32 @@ def _dispatch(spec, out_dir, live):
     raise NotImplementedError(f"{a}/{env}")
 
 
-def _mip_summary(spec, run_dir, mm, ro_stats=None, mode="emulated-mip"):
-    if ro_stats and ro_stats["packets"]:
-        ov = {"mobility_bytes_per_packet": (ro_stats["outer_bytes"] - ro_stats["inner_bytes"]) / ro_stats["packets"],
-              "packets": ro_stats["packets"], "basis": "counted from real IP-in-IP packets sent directly by the correspondent"}
-    else:
-        t = mm["tunnel"]
-        ov = {"mobility_bytes_per_packet": t["overhead_bytes_per_packet"], "packets": t.get("packets"),
-              "basis": t["basis"] if t["measured"] else "analytic (RFC 2003 header; kernel tunnel bytes not observed)"}
+def _mip_summary(spec, run_dir, mm, mode="emulated-mip"):
+    t = mm["tunnel"]
+    ov = {"mobility_bytes_per_packet": t["overhead_bytes_per_packet"], "packets": t.get("packets"),
+          "basis": t["basis"] if t["measured"] else "analytic (RFC 2003 header; kernel tunnel bytes not observed)"}
     return {"approach": spec.approach, "environment": spec.environment, "mode": mode, "overhead": ov,
             "continuity": {"transport_connection_preserved": None, "endpoint_address_preserved": True,
                            "note": "UDP probes are connectionless; the home address stays valid for the peer"},
-            "model": {"protocol": ("educational Mobile IPv4-style protocol (app.mobileip), NOT RFC 5944 compliant" if spec.approach != "ro-model"
-                                   else "educational Mobile IP + simplified route-optimisation model (app/mobileip/ro.py), NOT Mobile IPv6"),
+            "model": {"protocol": "Mobile IPv4 home agent / mobile node subset of RFC 5944 (app.mobileip); see docs/RFC_5944_CONFORMANCE.md",
                       "handoff_mode": "mbb" if spec.approach == "mip-mbb" else "bbm",
                       "old_link_hold_ms": spec.old_link_hold_ms if spec.approach == "mip-mbb" else None}}
 
 
 def _run_mip_emulated(spec, out_dir):
-    kind = {"mip-basic": "basic", "mip-mbb": "mbb", "ro-model": "ro"}[spec.approach]
+    kind = {"mip-basic": "basic", "mip-mbb": "mbb"}[spec.approach]
     ms = MobilitySpec(scenario_id=spec.scenario_id, run_id=spec.run_id, duration_s=spec.duration_s, rate_pps=spec.rate_pps,
                       probe_payload=spec.payload, initial_iface=spec.initial_iface, moves=tuple(spec.moves),
                       lifetime_s=spec.lifetime_s, detect_delay_ms=spec.detect_delay_ms, probe_start_s=spec.probe_start_s,
                       make_before_break=(kind == "mbb"), old_link_hold_ms=spec.old_link_hold_ms, topology=spec.topology,
                       link_semantics=spec.link_semantics, conditions=spec.conditions, ha_processing_ms=spec.conditions.ha_processing_ms)
-    sim = RoSim(ms, out_dir, ro_lifetime_s=spec.ro_lifetime_s) if kind == "ro" else MobilitySim(ms, out_dir)
+    sim = MobilitySim(ms, out_dir)
     run_dir = sim.run()
     mm = analyze_mip_run(run_dir)
     rows, _ = read_mip_events(run_dir)
-    ev.write_rows(run_dir / "approach_events.csv", ev.from_mip_events(rows, spec.approach, "ro" if kind == "ro" else "registration"))
+    ev.write_rows(run_dir / "approach_events.csv", ev.from_mip_events(rows, spec.approach))
     (run_dir / "experiment_summary.json").write_text(json.dumps(
-        _mip_summary(spec, run_dir, mm, getattr(sim, "ro_stats", None) if kind == "ro" else None), indent=2, sort_keys=True))
+        _mip_summary(spec, run_dir, mm), indent=2, sort_keys=True))
     return run_dir
 
 

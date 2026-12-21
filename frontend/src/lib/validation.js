@@ -8,7 +8,13 @@ export const CONDITION_RANGES = {
   ha_distance_ms: { min: 0, max: 5000, label: "Home Agent distance (ms)" },
   registration_loss_percent: { min: 0, max: 100, maxExclusive: true, label: "registration loss (%)" },
   ha_processing_ms: { min: 0, max: 5000, label: "Home Agent processing (ms)" },
+  l2_handoff_mean_ms: { min: 0, max: 60000, label: "link-layer handoff mean (ms), exponential/fixed only" },
 };
+// Text-valued conditions: [key, label, options]. "" = use the scenario / research-profile value.
+export const CONDITION_CHOICES = [
+  ["loss_model", "Loss model", [["", "profile default"], ["gilbert-elliott", "bursty (Gilbert-Elliott, exponential bursts)"], ["bernoulli", "independent per packet"]]],
+  ["l2_handoff", "Link-layer handoff delay", [["", "profile default"], ["mishra2003-cisco340", "measured 802.11 scan (Mishra et al. 2003)"], ["exponential", "exponential (set the mean)"], ["fixed", "fixed (set the value)"], ["none", "none (instant)"]]],
+];
 export const CONDITION_KEYS = Object.keys(CONDITION_RANGES);
 
 export function initialForm(scenario, approach) {
@@ -16,7 +22,7 @@ export function initialForm(scenario, approach) {
   return {
     approach: approach ? approach.id : "", scenario: scenario ? scenario.id : "", environment: "emulated", handoff_mode: "bbm",
     duration_s: p.duration_s != null ? String(p.duration_s) : "10", rate_pps: "100", payload: "64", seed: "0", tcp_detect: "event",
-    conditions: Object.fromEntries(CONDITION_KEYS.map((k) => [k, ""])), label: "",
+    conditions: Object.fromEntries([...CONDITION_KEYS, ...CONDITION_CHOICES.map((c) => c[0])].map((k) => [k, ""])), label: "",
   };
 }
 
@@ -60,6 +66,8 @@ export function validateForm(form, { capabilities, approach, scenario }) {
     const late = scenario.parameters.moves.filter((m) => m.at_s >= dur);
     if (late.length) errors.duration_s = `the scenario moves the mobile node at ${late.map((m) => m.at_s).join(", ")} s, which is not inside a ${dur} s run`;
   }
+  const l2 = form.conditions.l2_handoff;
+  if ((l2 === "exponential" || l2 === "fixed") && !(parseNumberField(form.conditions.l2_handoff_mean_ms) > 0)) errors["conditions.l2_handoff_mean_ms"] = "enter a mean (> 0) for this link-layer model";
   for (const k of CONDITION_KEYS) {
     const raw = form.conditions[k];
     if (raw === "" || raw === undefined) continue;
@@ -80,6 +88,7 @@ export function formToRequest(form, { approach }) {
   if (form.approach === "tcp-reconnect") req.tcp_detect = form.tcp_detect;
   const conditions = {};
   for (const k of CONDITION_KEYS) if (form.conditions[k] !== "" && form.conditions[k] !== undefined) conditions[k] = parseNumberField(form.conditions[k]);
+  for (const [k] of CONDITION_CHOICES) if (form.conditions[k]) conditions[k] = form.conditions[k];
   if (Object.keys(conditions).length) req.conditions = conditions;
   if ((form.label || "").trim()) req.label = form.label.trim();
   return req;
